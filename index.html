@@ -21,7 +21,7 @@
       <option value="year">Per anno</option>
       <option value="added">Ultimi arrivati</option>
     </select>
-    <button class="btn" id="printAll"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Stampa catalogo</button>
+    <button class="btn" id="printAll"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg><span class="bt">Stampa catalogo</span></button>
   </div>
 </header>
 
@@ -34,8 +34,23 @@
     <button class="spot" id="spot"></button>
   </div>
 </section>
-<nav class="chips" id="chips" aria-label="Generi"></nav>
+<div class="viewbar" id="viewbar">
+  <nav class="chips" id="chips" aria-label="Generi"></nav>
+  <div class="seg" role="group" aria-label="Vista">
+    <button id="vGrid" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Griglia</button>
+    <button id="vFlow" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16"/><path d="M5 6v12M19 6v12M2 8v8M22 8v8"/></svg>Sfoglia</button>
+  </div>
+</div>
 <p class="count" id="count"></p>
+<section class="flow" id="flow" hidden>
+  <div class="track" id="track" tabindex="0" aria-label="Copertine da sfogliare"></div>
+  <div class="flowinfo">
+    <button class="nav" id="prev" aria-label="Disco precedente">‹</button>
+    <div class="now" id="now"></div>
+    <button class="nav" id="next" aria-label="Disco successivo">›</button>
+  </div>
+  <input type="range" id="scrub" min="0" value="0" aria-label="Scorri la collezione">
+</section>
 <main class="grid" id="grid"></main>
 <section class="detail" id="detail" hidden></section>
 <div id="print"></div>

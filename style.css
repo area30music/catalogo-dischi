@@ -51,6 +51,34 @@ select{background:var(--bg2);border:1px solid var(--line);border-radius:99px;pad
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
 .count{max-width:1280px;margin:auto;padding:8px 24px 0;color:var(--mut);font-size:14px}
 
+/* barra vista */
+.viewbar{max-width:1280px;margin:auto;padding:18px 24px 0;display:flex;gap:14px;align-items:center}
+.viewbar .chips{flex:1;max-width:none;margin:0;padding:4px 0}
+.seg{flex:none;display:flex;background:var(--bg2);border:1px solid var(--line);border-radius:99px;padding:3px}
+.seg button{display:flex;align-items:center;gap:6px;border:0;background:none;border-radius:99px;padding:8px 14px;min-height:38px;font-size:14px;font-weight:600;color:var(--mut);cursor:pointer}
+.seg button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media(max-width:700px){.viewbar{flex-wrap:wrap}.viewbar .chips{flex-basis:100%;order:2}}
+
+/* ---------- sfoglia (copertine in fila, effetto cassetta dei dischi) ---------- */
+.flow{position:relative;padding:0 0 40px;overflow:hidden}
+.track{display:flex;gap:0;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:34px calc(50% - var(--cw)/2) 10px;perspective:1400px;--cw:min(340px,62vw,40vh);outline:none}
+.track::-webkit-scrollbar{display:none}
+.fl{flex:none;width:var(--cw);scroll-snap-align:center;cursor:pointer;background:none;border:0;padding:0;transform-style:preserve-3d;will-change:transform;margin:0 calc(var(--cw) * -.18)}
+.fl .sleeve{box-shadow:0 30px 50px rgba(0,0,0,.6)}
+.fl .refl{height:calc(var(--cw) * .16);margin-top:4px;transform:scaleY(-1);opacity:.18;overflow:hidden;-webkit-mask-image:linear-gradient(to top,#000,transparent 70%);mask-image:linear-gradient(to top,#000,transparent 70%);pointer-events:none}
+.fl .refl .sleeve{box-shadow:none}
+.fl .disc{position:absolute;inset:3%;transition:transform .5s cubic-bezier(.3,.7,.3,1);z-index:1}
+.fl.on .disc{transform:translateY(-12%) rotate(30deg)}
+.flowinfo{display:flex;align-items:center;justify-content:center;gap:18px;max-width:720px;margin:0 auto;padding:0 24px}
+.now{flex:1;text-align:center;min-height:84px}
+.now h2{margin:0;font-stretch:118%;font-size:clamp(22px,3vw,32px);line-height:1.1}
+.now p{margin:4px 0 0;color:var(--mut)}
+.now small{color:var(--gold);font-weight:700;font-size:13px}
+.nav{flex:none;width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:var(--bg2);font-size:28px;line-height:1;cursor:pointer}
+.nav:hover{background:var(--line)}
+#scrub{display:block;width:min(720px,calc(100% - 48px));margin:22px auto 0;accent-color:var(--acc);height:28px}
+
 /* ---------- griglia ---------- */
 .grid{max-width:1280px;margin:auto;padding:20px 24px 80px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:34px 26px}
 .card{cursor:pointer;background:none;border:0;padding:0;text-align:left}
@@ -137,8 +165,25 @@ select{background:var(--bg2);border:1px solid var(--line);border-radius:99px;pad
 @page{size:A4;margin:0}
 @media print{
   body{background:#fff}
-  header,.hero,.chips,.count,.grid,.detail{display:none!important}
+  header,.hero,.viewbar,.count,.grid,.flow,.detail{display:none!important}
   #print{display:block}
   .page{margin:0;box-shadow:none;break-after:page;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+@media (max-width:700px){
+  header{position:static}
+  .bar{padding:10px 16px;gap:8px}
+  .brand{font-size:17px}
+  .search{order:3;width:auto;flex:1 1 100%}
+  select{order:4;flex:1}
+  #printAll .bt{display:none}
+  #printAll{padding:10px 14px}
+  .hero-in{padding:28px 16px 30px;gap:26px}
+  .stats{gap:24px;margin-top:18px}.stats b{font-size:28px}
+  .viewbar,.count{padding-left:16px;padding-right:16px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px;padding:16px 16px 60px}
+  .ph b{font-size:15px}
+  .track{--cw:min(58vw,40vh)}
+  .spot .rec{width:42%}.spot .txt{margin-left:64px}.spot .q{-webkit-line-clamp:3;font-size:15px}.spot h2{font-size:20px}
+  .nav{width:46px;height:46px}
 }
 @media (max-width:860px){.hero-in{grid-template-columns:1fr}.spot{justify-self:start}.sheetwrap .page{zoom:.44}.sheetwrap .lbl{width:auto}}

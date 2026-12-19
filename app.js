@@ -35,13 +35,67 @@ const drawChips = () => $("#chips").innerHTML = ["", ...genres].map(g => `<butto
 drawChips();
 $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return; genre = c.dataset.g; drawChips(); list(); };
 
+let cur = D, view = "grid";
+try { view = localStorage.getItem("vista") || "grid"; } catch {}
+
+// ---- vista "Sfoglia": copertine in fila con effetto 3D ----
+let flowIdx = 0;
+function drawFlow() {
+  const t = $("#track");
+  t.innerHTML = cur.map((a,i) => `<button class="fl" data-i="${i}" data-id="${esc(a.id)}" aria-label="${esc(a.artist+' – '+a.title)}">${rec(a)}<div class="refl" aria-hidden="true"><div class="sleeve">${img(a)}</div></div></button>`).join("");
+  $("#scrub").max = Math.max(0, cur.length - 1);
+  flowIdx = Math.min(flowIdx, Math.max(0, cur.length - 1));
+  requestAnimationFrame(() => { goFlow(flowIdx, false); shape(); });
+}
+function goFlow(i, smooth = true) {
+  const el = $("#track").children[i]; if (!el) return;
+  const t = $("#track");
+  t.scrollTo({ left: el.offsetLeft - (t.clientWidth - el.offsetWidth) / 2, behavior: smooth ? "smooth" : "auto" });
+}
+let raf = 0;
+function shape() {
+  raf = 0;
+  const t = $("#track"), mid = t.scrollLeft + t.clientWidth / 2;
+  let best = 0, bd = 1e9;
+  [...t.children].forEach((el, i) => {
+    const c = el.offsetLeft + el.offsetWidth / 2, d = (c - mid) / el.offsetWidth;
+    const ad = Math.abs(d);
+    if (ad < bd) { bd = ad; best = i; }
+    if (ad > 6) { el.style.transform = ""; el.style.visibility = "hidden"; return; }
+    el.style.visibility = "";
+    const k = Math.max(-1, Math.min(1, d));
+    el.style.transform = `translateX(${-k * 18}%) rotateY(${-k * 52}deg) translateZ(${-Math.min(ad, 1.5) * 140}px)`;
+    el.style.zIndex = String(100 - Math.round(ad * 10));
+    el.style.filter = ad > .5 ? `brightness(${Math.max(.45, 1 - ad * .22)})` : "";
+  });
+  if (best !== flowIdx || !$("#now").innerHTML) setNow(best);
+}
+function setNow(i) {
+  flowIdx = i;
+  const a = cur[i]; if (!a) { $("#now").innerHTML = "<p>Nessun disco trovato.</p>"; return; }
+  [...$("#track").children].forEach((el, j) => el.classList.toggle("on", j === i));
+  $("#now").innerHTML = `<small>${i + 1} di ${cur.length}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}${a.year ? " · " + esc(a.year) : ""}</p>`;
+  $("#scrub").value = i;
+}
+function setView(v) {
+  view = v;
+  try { localStorage.setItem("vista", v); } catch {}
+  $("#vGrid").setAttribute("aria-pressed", v === "grid");
+  $("#vFlow").setAttribute("aria-pressed", v === "flow");
+  $("#grid").hidden = v !== "grid";
+  $("#flow").hidden = v !== "flow";
+  if (v === "flow") drawFlow();
+}
+
 function list() {
   const q = $("#q").value.trim().toLowerCase(), s = $("#sort").value;
   let r = D.filter(a => (!genre || a.genres.includes(genre)) &&
     (!q || (a.artist+" "+a.title+" "+a.groups.map(x=>x.tracks.map(t=>t[1]).join(" ")).join(" ")).toLowerCase().includes(q)));
   if (s === "year") r = [...r].sort((a,b)=>(a.year||"9999").localeCompare(b.year||"9999"));
   if (s === "added") r = [...r].sort((a,b)=>b.added.localeCompare(a.added));
+  cur = r;
   $("#count").textContent = r.length === D.length ? "" : `${r.length} dischi trovati`;
+  if (view === "flow") drawFlow();
   $("#grid").innerHTML = r.length ? r.map(a => `<button class="card" data-id="${esc(a.id)}">${rec(a)}<h3>${esc(a.title)}</h3><p>${esc(a.artist)}${a.year?" · "+esc(a.year):""}${+a.discs>1?`<span class="badge">${esc(a.discs)} LP</span>`:""}</p></button>`).join("")
     : `<p class="empty">Nessun disco trovato.</p>`;
 }
@@ -76,7 +130,7 @@ function page(a) {
 function show(id) {
   const a = D.find(x => x.id === id);
   if (!a) return home();
-  for (const s of ["#hero","#chips","#count","#grid"]) $(s).hidden = true;
+  for (const s of ["#hero","#viewbar","#count","#grid","#flow"]) $(s).hidden = true;
   const d = $("#detail"); d.hidden = false;
   d.innerHTML = `<div class="dhead" style="${col(a)}"><div class="dhead-in">${rec(a)}<div class="meta"><small>N° ${num(a.n)}${a.year?" · "+esc(a.year):""}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p>
     <div class="tools"><button class="btn ghost" id="back">← Tutti i dischi</button><button class="btn" id="printOne">Stampa o salva in PDF</button></div></div></div></div>
@@ -86,7 +140,7 @@ function show(id) {
   fit(d.querySelector(".sheetwrap .page"));
   scrollTo(0,0);
 }
-function home() { $("#detail").hidden = true; for (const s of ["#hero","#chips","#count","#grid"]) $(s).hidden = false; }
+function home() { $("#detail").hidden = true; for (const s of ["#hero","#viewbar","#count"]) $(s).hidden = false; setView(view); }
 
 // se una pagina non ci sta, la stringe finché entra
 function fit(pg) {
@@ -133,7 +187,22 @@ $("#grid").onclick = e => { const c = e.target.closest(".card"); if (c) location
 $("#home").onclick = () => { location.hash = ""; };
 $("#printAll").onclick = () => printPages(D, true);
 addEventListener("hashchange", () => location.hash.length > 1 ? show(decodeURIComponent(location.hash.slice(1))) : home());
+$("#vGrid").onclick = () => setView("grid");
+$("#vFlow").onclick = () => setView("flow");
+$("#track").addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(shape); }, { passive: true });
+$("#track").onclick = e => { const c = e.target.closest(".fl"); if (!c) return; const i = +c.dataset.i; if (i === flowIdx) location.hash = c.dataset.id; else goFlow(i); };
+$("#prev").onclick = () => goFlow(Math.max(0, flowIdx - 1));
+$("#next").onclick = () => goFlow(Math.min(cur.length - 1, flowIdx + 1));
+$("#scrub").oninput = e => goFlow(+e.target.value, false);
+$("#track").onkeydown = e => {
+  if (e.key === "ArrowLeft") { e.preventDefault(); $("#prev").click(); }
+  if (e.key === "ArrowRight") { e.preventDefault(); $("#next").click(); }
+  if (e.key === "Enter" && cur[flowIdx]) location.hash = cur[flowIdx].id;
+};
+addEventListener("keydown", e => { if (view === "flow" && !$("#flow").hidden && document.activeElement.tagName !== "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); (e.key === "ArrowLeft" ? $("#prev") : $("#next")).click(); } });
+addEventListener("resize", () => { if (view === "flow") { goFlow(flowIdx, false); shape(); } });
 list();
+setView(view);
 if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1)));
 
 // web app offline
