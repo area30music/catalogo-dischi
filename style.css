@@ -64,7 +64,7 @@ select{background:var(--bg2);border:1px solid var(--line);border-radius:99px;pad
 
 /* ---------- sfoglia (copertine in fila, effetto cassetta dei dischi) ---------- */
 .flow{position:relative;padding:0 0 40px;overflow:hidden}
-.track{display:flex;gap:0;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:34px calc(50% - var(--cw)/2) 10px;perspective:1400px;--cw:min(340px,62vw,40vh);outline:none}
+.track{display:flex;gap:0;overflow-x:auto;scrollbar-width:none;padding:34px 0 10px;perspective:1400px;--cw:min(340px,62vw,40vh);outline:none}
 .track::-webkit-scrollbar{display:none}
 .fl{flex:none;width:var(--cw);scroll-snap-align:center;cursor:pointer;background:none;border:0;padding:0;transform-style:preserve-3d;will-change:transform;margin:0 calc(var(--cw) * -.18)}
 .fl .sleeve{box-shadow:0 30px 50px rgba(0,0,0,.6)}
@@ -551,3 +551,5 @@ html{background:var(--bg)}
 body.kiosk{min-height:100vh;background:var(--bg)}
 body.kiosk .flow,body.kiosk .shelfv{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0}
 body.kiosk .shelfv .shelf{margin-top:0}
+/* spazi ai lati della fila: così anche il primo e l'ultimo disco arrivano al centro (Safari ignora il padding a destra) */
+.track::before,.track::after{content:"";flex:0 0 calc(50% - var(--cw) / 2 + var(--cw) * .18)}

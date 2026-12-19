@@ -462,7 +462,21 @@ $("#optAnim").onchange = e => { S.anim = e.target.checked; applyS(); list(); };
 $("#resetP").onclick = () => { S = { ...DEF }; applyS(); setView(S.view); list(); };
 $("#vFlow").onclick = () => setView("flow");
 $("#vFlow").onclick = () => setView("flow");
-$("#track").addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(shape); }, { passive: true });
+// aggancio al disco più vicino quando lo scorrimento si ferma (fatto a mano: l'aggancio del browser
+// guardava i dischi già ruotati e non lasciava arrivare al centro gli ultimi)
+let snapT = 0, flowTouch = false;
+function flowSnapLater() {
+  clearTimeout(snapT);
+  snapT = setTimeout(() => {
+    if (flowTouch || view !== "flow") return;
+    const t = $("#track"), el = t.children[flowIdx]; if (!el) return;
+    const want = el.offsetLeft - (t.clientWidth - el.offsetWidth) / 2;
+    if (Math.abs(t.scrollLeft - want) > 2) goFlow(flowIdx);
+  }, 160);
+}
+$("#track").addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(shape); flowSnapLater(); }, { passive: true });
+$("#track").addEventListener("touchstart", () => { flowTouch = true; clearTimeout(snapT); }, { passive: true });
+for (const ev of ["touchend", "touchcancel"]) $("#track").addEventListener(ev, () => { flowTouch = false; flowSnapLater(); }, { passive: true });
 $("#track").onclick = e => { const c = e.target.closest(".fl"); if (!c) return; const i = +c.dataset.i; if (i === flowIdx) location.hash = c.dataset.id; else goFlow(i); };
 $("#prev").onclick = () => goFlow(Math.max(0, flowIdx - 1));
 $("#next").onclick = () => goFlow(Math.min(cur.length - 1, flowIdx + 1));
@@ -491,6 +505,7 @@ function setData(arr) {
 window.CAT = Object.assign(window.CAT || {}, { D, ORIG, setData, list, show, close: () => !$("#pull").hidden && closePull(), esc, img, rec, col, num, mmss, tot, $, rerenderShelf: () => view === "shelf" && drawShelf() });
 Object.defineProperty(window.CAT, "mode", { get: () => mode, configurable: true });
 Object.defineProperty(window.CAT, "view", { get: () => view, configurable: true });
+Object.defineProperty(window.CAT, "all", { get: () => D, configurable: true });
 
 // ---- collezione / lista dei desideri ----
 function setMode(m) {
