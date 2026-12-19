@@ -283,3 +283,5 @@ body[data-size=l] .grid.list .card{grid-template-columns:96px minmax(0,1fr) auto
 #scrub{display:block;width:min(720px,calc(100% - 48px));margin:22px auto 0;accent-color:var(--acc);height:28px}
 .seg button{white-space:nowrap}
 @media(max-width:480px){.seg button{padding:8px 10px}.seg button svg{display:none}}
+.opts.wrap{flex-wrap:wrap}.opts.wrap button{flex:1 1 30%}
+@media(max-width:700px){.seg{flex-wrap:wrap;border-radius:16px}}

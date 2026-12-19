@@ -37,11 +37,11 @@ $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return
 
 let cur = D, view = "grid";
 // impostazioni salvate nel browser
-const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: true };
+const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: true, start: "last" };
 let S = { ...DEF };
 try { Object.assign(S, JSON.parse(localStorage.getItem("impostazioni") || "{}")); } catch {}
 try { const v = localStorage.getItem("vista"); if (v && !localStorage.getItem("impostazioni")) S.view = v; } catch {}
-view = S.view;
+view = S.start && S.start !== "last" ? S.start : S.view;
 // su iPad e tablet si apre direttamente lo scaffale
 const isTablet = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) >= 700 || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 if (S.tab && isTablet) view = "shelf";
@@ -238,7 +238,8 @@ addEventListener("keydown", e => { if (e.key === "Escape" && !$("#pull").hidden)
 
 function setView(v) {
   view = v; S.view = v;
-  $("#vGrid").setAttribute("aria-pressed", v === "grid" || v === "list");
+  $("#vGrid").setAttribute("aria-pressed", v === "grid");
+  $("#vList").setAttribute("aria-pressed", v === "list");
   $("#vFlow").setAttribute("aria-pressed", v === "flow");
   $("#vShelf").setAttribute("aria-pressed", v === "shelf");
   $("#grid").hidden = v === "flow" || v === "shelf";
@@ -357,7 +358,8 @@ $("#grid").onclick = e => { const c = e.target.closest(".card"); if (c) location
 $("#home").onclick = () => { location.hash = ""; };
 $("#printAll").onclick = () => printPages(D, true);
 addEventListener("hashchange", () => location.hash.length > 1 ? show(decodeURIComponent(location.hash.slice(1))) : home());
-$("#vGrid").onclick = () => setView(view === "list" ? "list" : "grid");
+$("#vGrid").onclick = () => setView("grid");
+$("#vList").onclick = () => setView("list");
 // pannello impostazioni
 const openP = o => { $("#panel").hidden = $("#scrim").hidden = !o; $("#gear").setAttribute("aria-expanded", o); if (o) $("#closeP").focus(); };
 $("#gear").onclick = () => openP(true);
@@ -366,7 +368,7 @@ addEventListener("keydown", e => { if (e.key === "Escape" && !$("#panel").hidden
 $("#panel").addEventListener("click", e => {
   const b = e.target.closest("[data-k] button"); if (!b) return;
   const k = b.closest("[data-k]").dataset.k;
-  if (k === "view") { if (!location.hash.slice(1)) setView(b.dataset.v); else S.view = b.dataset.v; applyS(); return; }
+  if (k === "start") { S.start = b.dataset.v; if (b.dataset.v !== "last" && !location.hash.slice(1)) setView(b.dataset.v); applyS(); return; }
   S[k] = b.dataset.v; applyS();
   if (k === "size" && view === "flow") drawFlow();
   if (view === "shelf") { measure(); kick(); }
