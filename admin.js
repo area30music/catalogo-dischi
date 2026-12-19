@@ -95,6 +95,7 @@ function drawAccount() {
       ${empty ? `<div class="callout"><b>La tua collezione online è vuota.</b> Vuoi caricarci i ${C.ORIG.length} dischi del catalogo attuale, con aneddoti e tutto?<button class="btn" data-act="seed">Carica i ${C.ORIG.length} dischi</button></div>` : ""}
       <div class="alist">
         <button data-act="add">＋ Aggiungi un disco</button>
+        <button data-act="covers">Trova le copertine mancanti</button>
         <button data-act="import">Importa il CSV di Music Buddy</button>
         ${me.admin ? `<button data-act="users">Profili e utenti</button>` : ""}
         <button data-act="password">Cambia password</button>
@@ -267,6 +268,63 @@ function commit(arr) {
   C.rerenderShelf(); drawAccount();
 }
 
+// ---------- copertine mancanti: le cerco online e te le propongo ----------
+const norm = s => (s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\(.*?\)|\[.*?\]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const loads = url => new Promise(res => { if (!url) return res(false); const i = new Image(); const t = setTimeout(() => res(false), 12000); i.onload = () => { clearTimeout(t); res(i.naturalWidth > 50); }; i.onerror = () => { clearTimeout(t); res(false); }; i.referrerPolicy = "no-referrer"; i.src = url; });
+async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } })); }
+function bestCover(a, res) {
+  const t = norm(a.title), ar = norm(a.artist);
+  let best = null, bs = -1;
+  for (const r of res) {
+    const rt = norm(r.title), ra = norm(r.artist);
+    let s = 0;
+    if (ra && ar && (ra.includes(ar) || ar.includes(ra))) s += 3; else if (ar && ra && ar.split(" ")[0] === ra.split(" ")[0]) s += 1; else continue;
+    if (rt === t) s += 4; else if (rt.includes(t) || t.includes(rt)) s += 2; else continue;
+    if (r.year && a.year && r.year === a.year) s += 1;
+    s += r.size >= 1400 ? .5 : 0;
+    if (s > bs) { bs = s; best = r; }
+  }
+  return best;
+}
+async function findCovers() {
+  const m = modal(`<h2>Copertine mancanti</h2><p class="pnote" id="fcs">Controllo quali copertine non si vedono…</p><div class="fcl" id="fcl"></div>
+    <div class="mact" id="fca" hidden><button class="btn" id="fcsave">Salva le copertine scelte</button><button class="btn ghost" data-close>Chiudi</button></div>`, "wide");
+  const missing = [];
+  let done = 0;
+  await pool(C.D, 8, async a => { if (!(await loads(a.cover))) missing.push(a); $("#fcs") && ($("#fcs").textContent = `Controllo le copertine… ${++done} di ${C.D.length}`); });
+  if (!$("#mdl")) return;
+  if (!missing.length) { $("#fcs").textContent = "Tutte le copertine si vedono. Niente da fare!"; $("#fca").hidden = false; $("#fcsave").hidden = true; return; }
+  $("#fcs").textContent = `${missing.length} dischi senza copertina. Le cerco online…`;
+  const found = [];
+  done = 0;
+  await pool(missing, 3, async a => {
+    try { const res = await api("/api/covers?q=" + encodeURIComponent(a.artist + " " + a.title)); found.push({ a, r: bestCover(a, res), all: res }); }
+    catch { found.push({ a, r: null, all: [] }); }
+    $("#fcs") && ($("#fcs").textContent = `Cerco online… ${++done} di ${missing.length}`);
+  });
+  if (!$("#mdl")) return;
+  found.sort((x, y) => x.a.n - y.a.n);
+  const ok = found.filter(f => f.r).length;
+  $("#fcs").textContent = `Ho trovato ${ok} copertine su ${missing.length}. Controlla che siano giuste: togli la spunta a quelle sbagliate, poi salva.`;
+  $("#fcl").innerHTML = found.map((f, i) => `<label class="fc ${f.r ? "" : "none"}"><input type="checkbox" data-i="${i}" ${f.r ? "checked" : "disabled"}>
+    <div class="fcimg">${f.r ? `<img src="${esc(f.r.thumb)}" alt="">` : "<span>Non trovata</span>"}</div>
+    <div><b>${esc(f.a.title)}</b><span>${esc(f.a.artist)}${f.a.year ? " · " + esc(f.a.year) : ""}</span>${f.r ? `<small>${esc(f.r.src)}: ${esc(f.r.title)} · ${f.r.size}px</small>` : `<small>Puoi cercarla a mano da Modifica</small>`}</div></label>`).join("");
+  $("#fca").hidden = false;
+  $("#fcsave").onclick = async e => {
+    const sel = [...m.querySelectorAll(".fcl input:checked")].map(x => found[+x.dataset.i]);
+    if (!sel.length) return closeModal();
+    busy(e.target, true);
+    let n = 0; const upd = new Map();
+    await pool(sel, 3, async f => {
+      const out = { ...f.a, cover: f.r.url }; delete out.n; delete out.updated;
+      try { const s = await api("/api/albums/" + encodeURIComponent(f.a.id), { method: "PUT", body: out }); upd.set(f.a.id, s); n++; } catch {}
+      $("#fcs").textContent = `Salvo… ${n} di ${sel.length}`;
+    });
+    commit(C.D.map(x => upd.get(x.id) || x));
+    closeModal(); toast(`${n} copertine aggiornate.`);
+  };
+}
+
 // ---------- caricare il catalogo attuale nel database ----------
 async function seed() {
   if (!await ask(`Carico i ${C.ORIG.length} dischi del catalogo nella tua collezione online?`, "Carica")) return;
@@ -396,6 +454,7 @@ document.addEventListener("click", e => {
   else if (act === "edit") { const a = C.D.find(x => x.id === b.dataset.id); if (a) { $("#pull").hidden = true; editor(a); } }
   else if (act === "seed") seed();
   else if (act === "import") importForm();
+  else if (act === "covers") { $("#panel").hidden || $("#closeP").click(); findCovers(); }
   else if (act === "users") usersForm();
   else if (act === "password") passwordForm();
 });

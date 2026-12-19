@@ -343,3 +343,10 @@ body.noscroll{overflow:hidden}
 #toast.on{opacity:1;transform:translate(-50%,0)}#toast.bad{background:#c8372a;color:#fff}
 @media (max-width:760px){.egrid{grid-template-columns:1fr}.ecov{grid-template-columns:120px 1fr;align-items:start}.ecov .cprev{grid-row:span 2}.efields .wide{grid-column:1/-1}.mbox{padding:18px}#addBtn .bt{display:none}}
 @media print{.mdl,#toast{display:none!important}}
+.fcl{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin:6px 0 10px}
+.fc{display:grid;grid-template-columns:auto 72px minmax(0,1fr);gap:12px;align-items:center;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px;cursor:pointer;font-size:14px}
+.fc input{width:20px;height:20px;accent-color:var(--acc)}
+.fc.none{opacity:.6;cursor:default}
+.fcimg{width:72px;height:72px;border-radius:4px;overflow:hidden;background:var(--bg);display:grid;place-items:center;font-size:11px;color:var(--mut);text-align:center}
+.fcimg img{width:100%;height:100%;object-fit:cover}
+.fc b{display:block;line-height:1.2}.fc span{display:block;color:var(--mut)}.fc small{display:block;color:var(--mut);font-size:12px;margin-top:3px}
