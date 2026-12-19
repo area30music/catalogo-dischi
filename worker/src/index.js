@@ -121,10 +121,13 @@ async function lookupAlbum(deezerId) {
 // ricerca per codice a barre: prima MusicBrainz (ha i lati dei vinili e il n° di catalogo), poi Deezer
 const MB_UA = { headers: { "User-Agent": "CatalogoDischi/1.0 ( https://github.com/area30music/catalogo-dischi )", Accept: "application/json" } };
 const mediaIt = f => /vinyl|12"|7"|10"/i.test(f) ? "Vinile" : /cd/i.test(f) ? "CD" : /cassette/i.test(f) ? "Cassetta" : /dvd/i.test(f) ? "DVD" : f || "";
-async function byBarcode(code) {
+async function byBarcode(code, debug) {
   code = (code || "").replace(/\D/g, "");
   if (code.length < 8) throw new Error("Codice a barre non valido.");
-  const s = await fetch(`https://musicbrainz.org/ws/2/release/?query=barcode:${code}&fmt=json&limit=5`, MB_UA).then(r => r.json()).catch(() => null);
+  const sr = await fetch(`https://musicbrainz.org/ws/2/release/?query=barcode:${code}&fmt=json&limit=5`, MB_UA).catch(e => ({ ok: false, status: 0, text: async () => String(e) }));
+  const stxt = await sr.text();
+  let s = null; try { s = JSON.parse(stxt); } catch {}
+  if (debug) return { mbStatus: sr.status, mb: stxt.slice(0, 300) };
   const rel = s?.releases?.[0];
   if (rel) {
     const r = await fetch(`https://musicbrainz.org/ws/2/release/${rel.id}?inc=artist-credits+labels+recordings+release-groups+genres&fmt=json`, MB_UA).then(x => x.json());
@@ -205,7 +208,7 @@ export default {
       // ricerca copertine e dati (libera: è solo una ricerca su Deezer e iTunes)
       if (p === "/api/covers" && req.method === "GET") return json(await searchCovers(url.searchParams.get("q") || "", url.searchParams.has("debug")));
       if (p === "/api/lookup" && req.method === "GET") return json(await lookupAlbum(url.searchParams.get("id") || ""));
-      if (p === "/api/barcode" && req.method === "GET") { try { return json(await byBarcode(url.searchParams.get("code"))); } catch (e) { return err(e.message, 404); } }
+      if (p === "/api/barcode" && req.method === "GET") { try { return json(await byBarcode(url.searchParams.get("code"), url.searchParams.has("debug"))); } catch (e) { return err(e.message, 404); } }
 
       // da qui in poi serve il login
       const me = await currentUser(req, env);
