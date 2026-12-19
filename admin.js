@@ -1,6 +1,7 @@
 // Catalogo dischi: accesso, profili, aggiunta e modifica dei dischi, importazione CSV.
 // Parla con il server su Cloudflare indicato in config.js.
-{
+(function () {
+"use strict";
 const API = (window.CATALOGO_API || "").replace(/\/+$/, "");
 const C = window.CAT;
 if (!C) throw new Error("app.js non caricato: ricarica la pagina");
@@ -590,4 +591,4 @@ C.refresh = () => { if (!API || !C.owner || $("#mdl") || Date.now() - lastRefres
   if (!me) return guestMode(true);
   await loadCollection(me.admin ? (ls.get("collezione") || me.username) : me.username);
 })();
-}
+})();

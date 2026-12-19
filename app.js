@@ -1,4 +1,5 @@
-{
+(function () {
+"use strict";
 const D = [];
 const ORIG = JSON.parse(JSON.stringify(D));
 const $ = s => document.querySelector(s);
@@ -603,4 +604,4 @@ async function checkVersion() {
 }
 checkVersion();
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { checkVersion(); window.CAT?.refresh?.(); } });
-}
+})();
