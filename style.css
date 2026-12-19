@@ -544,3 +544,10 @@ body.lite .fl .refl{display:none}
 .modesrow .modes{margin-top:0}
 .randbtn{min-height:48px;border-radius:99px}
 .randbtn svg{flex:none}
+/* vetrina a schermo intero: niente fondo bianco sotto (Safari) */
+html{background:var(--bg)}
+:root:fullscreen,:root:-webkit-full-screen{background:var(--bg);width:100%;height:100%;overflow-y:auto}
+::backdrop{background:var(--bg)}
+body.kiosk{min-height:100vh;background:var(--bg)}
+body.kiosk .flow,body.kiosk .shelfv{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0}
+body.kiosk .shelfv .shelf{margin-top:0}
