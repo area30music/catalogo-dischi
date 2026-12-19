@@ -102,7 +102,7 @@ function shape() {
     const k = Math.max(-1, Math.min(1, d));
     el.style.transform = `translateX(${-k * 18}%) rotateY(${-k * 52}deg) translateZ(${-Math.min(ad, 1.5) * 140}px)`;
     el.style.zIndex = String(100 - Math.round(ad * 10));
-    el.style.filter = ad > .5 ? `brightness(${Math.max(.45, 1 - ad * .22)})` : "";
+    el.style.opacity = ad > .5 ? String(Math.max(.35, 1 - ad * .2).toFixed(2)) : "";
   });
   if (best !== flowIdx || !$("#now").innerHTML) setNow(best);
 }
@@ -118,8 +118,8 @@ function setNow(i) {
 const SH = { items: [], f: 0, ft: 0, A: 0, At: 0, s: 0, x: 0, d: 14, C: 300, pad: 24, run: 0, edge: 0, closeT: 0 };
 function drawShelf() {
   const row = $("#row");
-  row.innerHTML = cur.map((a, i) => `<div class="sp" data-i="${i}" style="${col(a)};${a.cover ? `--img:url('${esc(a.cover).replace(/'/g, "%27")}')` : ""}"><div class="sb"><span>${esc(a.artist)}<i>&nbsp;·&nbsp;${esc(a.title)}</i></span></div><div class="cv">${img(a)}</div></div>`).join("");
-  SH.items = [...row.children];
+  row.innerHTML = cur.map((a, i) => `<div class="sp" data-i="${i}" style="${col(a)};${a.cover ? `--img:url('${esc(a.cover).replace(/'/g, "%27")}')` : ""}"><div class="sb"><span>${esc(a.artist)}<i>&nbsp;·&nbsp;${esc(a.title)}</i></span></div><div class="cv" style="display:none">${img(a)}</div></div>`).join("");
+  SH.items = [...row.children]; nowI = -1;
   SH.f = SH.ft = Math.min(SH.ft, Math.max(0, cur.length - 1));
   measure(); kick();
   setNowShelf(Math.round(SH.ft));
@@ -141,7 +141,11 @@ function frame() {
   if (!SH.W || SH.W < 50 || !SH.C) measure();
   // scorrimento automatico quando il dito è vicino ai bordi
   if (SH.edge) { SH.s = Math.max(0, Math.min(SH.max, SH.s + SH.edge)); SH.ft = Math.max(0, Math.min(cur.length - 1, (SH.x - SH.pad + SH.s) / SH.d - .5)); }
-  SH.f += (SH.ft - SH.f) * .22; SH.A += (SH.At - SH.A) * .16;
+  const now = performance.now(), dt = Math.min(64, now - (SH.t || now)); SH.t = now;
+  const kf = 1 - Math.pow(1 - .42, dt / 16.7), ka = 1 - Math.pow(1 - .2, dt / 16.7);
+  SH.f += (SH.ft - SH.f) * kf; SH.A += (SH.At - SH.A) * ka;
+  if (Math.abs(SH.ft - SH.f) < .003) SH.f = SH.ft;
+  if (Math.abs(SH.At - SH.A) < .003) SH.A = SH.At;
   const n = SH.items.length, C = SH.C, d = SH.d;
   const o = [], w = [], X = [];
   let acc = 0;
@@ -159,11 +163,11 @@ function frame() {
   for (let i = 0; i < n; i++) {
     const el = SH.items[i], left = X[i] + off;
     // fuori dallo schermo: nascosto e non ridisegnato
-    if (left > SH.W + 20 || left + w[i] + C < -20) { if (el._v !== 0) { el.style.visibility = "hidden"; el._v = 0; } continue; }
+    if (left > SH.W + 20 || left + w[i] + C < -20) { if (el._v !== 0) { el.style.visibility = "hidden"; el._v = 0; } if (el._o) { el.lastChild.style.display = "none"; el.classList.remove("op"); el._o = false; } continue; }
     if (el._v !== 1) { el.style.visibility = ""; el._v = 1; }
     const L = Math.round(left * 2) / 2;
-    if (el._x !== L) { el.style.transform = `translate3d(${L}px,0,0)`; el._x = L; }
     const open = o[i] > .004;
+    if (el._x !== L || el._o !== open) { el.style.transform = open ? `translate3d(${L}px,0,0)` : `translateX(${L}px)`; el._x = L; }
     // le copertine dei dischi chiusi non si disegnano proprio: è questo che rende fluido lo scaffale sugli iPad meno recenti
     if (open !== el._o) { el.lastChild.style.display = open ? "" : "none"; el.classList.toggle("op", open); el._o = open; }
     if (open) {
@@ -176,9 +180,9 @@ function frame() {
     if (foc !== el._f) { el.classList.toggle("f", foc); el._f = foc; }
   }
   if (SH.A > .3) setNowShelf(Math.round(SH.f));
-  if (Math.abs(SH.ft - SH.f) > .002 || Math.abs(SH.At - SH.A) > .002 || SH.edge) kick();
+  if (SH.ft !== SH.f || SH.At !== SH.A || SH.edge) kick(); else SH.t = 0;
 }
-function kick() { if (!SH.run) SH.run = requestAnimationFrame(frame); }
+function kick() { if (!SH.run) { if (!SH.t) SH.t = performance.now(); SH.run = requestAnimationFrame(frame); } }
 let nowI = -1;
 function setNowShelf(i) {
   if (i === nowI && $("#snow").innerHTML) return;
@@ -329,6 +333,7 @@ function list() {
   const tot0 = mode === "wish" ? wishes().length : coll().length;
   $("#count").textContent = r.length === tot0 ? "" : `${r.length} dischi trovati`;
   if (view === "flow") drawFlow();
+  if (view === "shelf") drawShelf();
   $("#grid").innerHTML = r.length ? r.map(a => `<button class="card" data-id="${esc(a.id)}">${rec(a)}<div class="ct"><h3>${esc(a.title)}</h3><p>${esc(a.artist)}${a.year?" · "+esc(a.year):""}${+a.discs>1?`<span class="badge">${esc(a.discs)} LP</span>`:""}</p></div><span class="yr">${esc(a.year)}</span></button>`).join("")
     : mode === "wish" && !wishes().length ? `<div class="empty-state" style="grid-column:1/-1"><h2>La lista dei desideri è vuota</h2><p>Segna qui i dischi che vuoi comprare: quando li prendi, un tocco e passano nella collezione.</p>${window.CAT?.canEdit?.() ? `<div class="mact"><button class="btn" data-act="add">＋ Aggiungi un desiderio</button></div>` : ""}</div>`
     : `<p class="empty">Nessun disco trovato.</p>`;

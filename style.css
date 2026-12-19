@@ -537,3 +537,6 @@ body.lite .sb{filter:brightness(1.5) saturate(1.1)}
   .card .sleeve{box-shadow:0 8px 16px rgba(0,0,0,.4)}
 }
 .fl:not(.on) .disc{display:none}
+.row{contain:layout style}
+@media (hover:none){.fl .refl{display:none}.fl .sleeve{box-shadow:0 16px 30px rgba(0,0,0,.5)}}
+body.lite .fl .refl{display:none}
