@@ -65,7 +65,9 @@ async function createUser(env, { username, name, password, admin }) {
 const FIELDS = ["artist", "title", "year", "country", "format", "media", "discs", "genres", "styles", "label", "catno", "barcode", "discogs", "cover", "added", "anecdote", "video", "notes"];
 function cleanAlbum(a) {
   const o = {};
-  for (const f of FIELDS) o[f] = (a?.[f] ?? "").toString().slice(0, f === "anecdote" || f === "notes" ? 4000 : f === "cover" ? 1000 : 300);
+  for (const f of FIELDS) o[f] = (a?.[f] ?? "").toString().slice(0, f === "anecdote" || f === "notes" ? 4000 : 300);
+  const cv = (a?.cover ?? "").toString();
+  o.cover = /^data:image\/(jpeg|png|webp);base64,/.test(cv) ? cv.slice(0, 700000) : /^https:\/\//.test(cv) ? cv.slice(0, 1000) : "";
   o.credits = Array.isArray(a?.credits) ? a.credits.slice(0, 200).map(x => String(x).slice(0, 120)) : [];
   o.groups = Array.isArray(a?.groups) ? a.groups.slice(0, 60).map(g => ({
     side: String(g?.side ?? "").slice(0, 40),
@@ -244,7 +246,7 @@ export default {
           } else {
             let base = (raw.id && /^[a-z0-9-]{1,120}$/.test(raw.id)) ? raw.id : slug(`${a.artist} ${a.title}`), id = base, n = 1;
             while (ids.has(id)) id = `${base}-${++n}`;
-            ids.add(id); have.set(k, id);
+            ids.add(id);
             stmts.push(env.DB.prepare("INSERT INTO albums (id, user_id, data, updated) VALUES (?, ?, ?, ?)").bind(id, me.id, JSON.stringify(a), now));
             added++;
           }

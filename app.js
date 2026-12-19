@@ -1,5 +1,6 @@
 {
 const D = window.CATALOGO || [];
+const ORIG = JSON.parse(JSON.stringify(D));
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const mmss = s => s ? `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}` : "";
@@ -17,21 +18,27 @@ const rec = a => `<div class="rec" style="${col(a)}"><div class="disc"></div><di
 const vinyl = a => /vinil|LP|EP|box/i.test(a.media + a.format) || a.groups.some(g => g.side.startsWith("Lato"));
 
 // testata
-const artists = new Set(D.map(a => a.artist)).size;
-const tracks = D.reduce((n,a)=>n+ntr(a),0);
-$("#stats").innerHTML = [[D.length,"dischi"],[artists,"artisti"],[tracks.toLocaleString("it-IT"),"brani"]].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join("");
-const withStory = D.filter(a => a.anecdote);
-const sp = withStory[new Date().getDate() % (withStory.length || 1)] || D[0];
-if (sp) {
-  $("#spot").innerHTML = `${rec(sp)}<div class="txt"><small>Disco del giorno</small><h2>${esc(sp.title)}</h2><p>${esc(sp.artist)} · ${esc(sp.year)}</p>${sp.anecdote?`<div class="q">${esc(sp.anecdote)}</div>`:""}</div>`;
-  $("#spot").onclick = () => location.hash = sp.id;
-  $("#hero").style.setProperty("--glow", `hsl(${hue(sp)} 50% 26%)`);
+let artists = 0;
+function refreshMeta() {
+  artists = new Set(D.map(a => a.artist)).size;
+  const tracks = D.reduce((n,a)=>n+ntr(a),0);
+  $("#stats").innerHTML = [[D.length,"dischi"],[artists,"artisti"],[tracks.toLocaleString("it-IT"),"brani"]].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join("");
+  const own = window.CAT?.owner;
+  $("#hero h1").innerHTML = own && !own.mine ? `La collezione<br><em>di ${esc(own.name)}</em>` : "La mia<br><em>collezione</em>";
+  const withStory = D.filter(a => a.anecdote);
+  const sp = withStory[new Date().getDate() % (withStory.length || 1)] || D[0];
+  if (sp) {
+    $("#spot").innerHTML = `${rec(sp)}<div class="txt"><small>Disco del giorno</small><h2>${esc(sp.title)}</h2><p>${esc(sp.artist)} · ${esc(sp.year)}</p>${sp.anecdote?`<div class="q">${esc(sp.anecdote)}</div>`:""}</div>`;
+    $("#spot").onclick = () => location.hash = sp.id;
+    $("#hero").style.setProperty("--glow", `hsl(${hue(sp)} 50% 26%)`);
+  } else $("#spot").innerHTML = "";
 }
+refreshMeta();
 
 // generi
 let genre = "";
-const genres = [...new Set(D.flatMap(a => a.genres.split(", ").filter(Boolean)))].sort();
-const drawChips = () => $("#chips").innerHTML = ["", ...genres].map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g===genre}">${g?esc(g):"Tutti"}</button>`).join("");
+let genres = [];
+const drawChips = () => (genres = [...new Set(D.flatMap(a => (a.genres||"").split(", ").filter(Boolean)))].sort(), $("#chips").innerHTML = ["", ...genres].map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g===genre}">${g?esc(g):"Tutti"}</button>`).join(""));
 drawChips();
 $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return; genre = c.dataset.g; drawChips(); list(); };
 
@@ -212,7 +219,7 @@ function pullOut(i) {
     <div class="pright">
       <div class="ptabs" role="tablist">${[["brani","Brani"],["edizione","Edizione"],["storia","Storia"]].map(([k,l]) => `<button role="tab" data-t="${k}">${l}</button>`).join("")}</div>
       <div class="pbody" id="pbody"></div>
-      <div class="pact"><button class="btn" id="pA4">Apri la pagina A4</button><button class="btn ghost" id="pBack">Rimetti a posto</button></div>
+      <div class="pact"><button class="btn" id="pA4">Apri la pagina A4</button><button class="btn ghost" id="pBack">Rimetti a posto</button>${window.CAT?.tools?.(a) || ""}</div>
     </div></div>`;
   $("#pull").hidden = false;
   pullTabs();
@@ -304,7 +311,7 @@ function show(id) {
   for (const s of ["#hero","#viewbar","#count","#grid","#flow","#shelfv"]) $(s).hidden = true;
   const d = $("#detail"); d.hidden = false;
   d.innerHTML = `<div class="dhead" style="${col(a)}"><div class="dhead-in">${rec(a)}<div class="meta"><small>N° ${num(a.n)}${a.year?" · "+esc(a.year):""}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p>
-    <div class="tools"><button class="btn ghost" id="back">← Tutti i dischi</button><button class="btn" id="printOne">Stampa o salva in PDF</button></div></div></div></div>
+    <div class="tools"><button class="btn ghost" id="back">← Tutti i dischi</button><button class="btn" id="printOne">Stampa o salva in PDF</button>${window.CAT?.tools?.(a) || ""}</div></div></div></div>
     <div class="sheetwrap"><p class="lbl">Anteprima della pagina A4</p>${page(a)}</div>`;
   $("#back").onclick = () => { location.hash = ""; };
   $("#printOne").onclick = () => printPages([a]);
@@ -395,6 +402,17 @@ $("#vShelf").onclick = () => setView("shelf");
 $("#sprev").onclick = () => focusShelf(Math.round(SH.ft) - 1);
 $("#snext").onclick = () => focusShelf(Math.round(SH.ft) + 1);
 $("#optTab").onchange = e => { S.tab = e.target.checked; applyS(); };
+// ---- collegamento con il database (vedi admin.js) ----
+function setData(arr) {
+  arr.sort((a, b) => (a.artist||"").localeCompare(b.artist||"", "it", { sensitivity: "base" }) || (a.year||"9999").localeCompare(b.year||"9999") || (a.title||"").localeCompare(b.title||"", "it"));
+  D.length = 0;
+  arr.forEach((a, i) => { a.n = i + 1; a.groups ||= []; a.credits ||= []; for (const k of ["genres","styles","year","media","format","discs","label","catno","barcode","country","cover","anecdote","added","discogs"]) a[k] ??= ""; D.push(a); });
+  if (genre && !D.some(a => a.genres.includes(genre))) genre = "";
+  refreshMeta(); drawChips(); list();
+  if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1)));
+}
+window.CAT = Object.assign(window.CAT || {}, { D, ORIG, setData, list, show, esc, img, rec, col, num, mmss, tot, $, get view() { return view; }, rerenderShelf: () => view === "shelf" && drawShelf() });
+
 applyS();
 list();
 setView(view);

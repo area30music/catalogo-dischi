@@ -1,0 +1,415 @@
+// Catalogo dischi: accesso, profili, aggiunta e modifica dei dischi, importazione CSV.
+// Parla con il server su Cloudflare indicato in config.js.
+{
+const API = (window.CATALOGO_API || "").replace(/\/+$/, "");
+const C = window.CAT;
+const { $, esc } = C;
+const ls = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+let token = ls.get("sessione");
+let me = ls.get("utente");
+let users = [];
+let status = { needsSetup: false };
+let online = false;
+C.owner = null;
+
+const canEdit = () => !!(me && C.owner && C.owner.username === me.username);
+
+async function api(path, opt = {}) {
+  const r = await fetch(API + path, {
+    method: opt.method || "GET",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: opt.body ? JSON.stringify(opt.body) : undefined,
+  });
+  let data = {};
+  try { data = await r.json(); } catch {}
+  if (r.status === 401 && token && path !== "/api/login") { token = null; me = null; ls.set("sessione", null); ls.set("utente", null); drawAccount(); }
+  if (!r.ok) throw new Error(data.error || "Errore di collegamento (" + r.status + ").");
+  return data;
+}
+
+// ---------- avvisi e finestre ----------
+function toast(msg, bad) {
+  let t = $("#toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.append(t); }
+  t.textContent = msg; t.className = bad ? "bad on" : "on";
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = "", 3200);
+}
+function modal(html, cls = "") {
+  closeModal();
+  const m = document.createElement("div");
+  m.className = "mdl"; m.id = "mdl";
+  m.innerHTML = `<div class="mbox ${cls}" role="dialog" aria-modal="true">${html}</div>`;
+  m.addEventListener("click", e => { if (e.target === m || e.target.closest("[data-close]")) closeModal(); });
+  document.body.append(m);
+  document.body.classList.add("noscroll");
+  setTimeout(() => m.querySelector("input,textarea,button:not([data-close])")?.focus(), 50);
+  return m;
+}
+function closeModal() { $("#mdl")?.remove(); document.body.classList.remove("noscroll"); }
+addEventListener("keydown", e => { if (e.key === "Escape" && $("#mdl")) closeModal(); });
+const ask = (msg, yes = "Conferma", danger) => new Promise(res => {
+  const m = modal(`<h2>${esc(msg)}</h2><div class="mact"><button class="btn ${danger ? "danger" : ""}" id="cfY">${esc(yes)}</button><button class="btn ghost" data-close>Annulla</button></div>`, "small");
+  m.querySelector("#cfY").onclick = () => { closeModal(); res(true); };
+  m.addEventListener("click", e => { if (e.target.closest("[data-close]") || e.target === m) res(false); });
+});
+const busy = (btn, on) => { if (!btn) return; btn.disabled = on; btn.classList.toggle("wait", on); };
+
+// ---------- caricamento dei dischi ----------
+async function loadCollection(username) {
+  const key = "cache_" + (username || "_");
+  try {
+    const r = await api("/api/albums" + (username ? "?u=" + encodeURIComponent(username) : ""));
+    if (!r.user) return;
+    C.owner = { ...r.user, mine: me?.username === r.user.username };
+    ls.set("collezione", r.user.username);
+    if (r.albums.length) { C.setData(r.albums); ls.set("cache_" + r.user.username, r.albums); }
+    else if (C.owner.mine) C.setData(JSON.parse(JSON.stringify(C.ORIG)));
+    else C.setData([]);
+    online = true;
+  } catch (e) {
+    const cached = ls.get(key);
+    if (cached?.length) { C.setData(cached); }
+  }
+  drawAccount(); drawAddButton();
+}
+
+// ---------- pannello: account e collezioni ----------
+function drawAccount() {
+  let sec = $("#acct");
+  if (!sec) {
+    sec = document.createElement("section"); sec.id = "acct";
+    $("#panel .phead").after(sec);
+  }
+  if (!API) { sec.innerHTML = ""; return; }
+  const coll = users.length > 1 ? `<h3>Collezione</h3><div class="opts wrap" id="collOpts">${users.map(u => `<button data-u="${esc(u.username)}" aria-pressed="${C.owner?.username === u.username}">${esc(u.name)} <small>${u.count}</small></button>`).join("")}</div>` : "";
+  if (!me) {
+    sec.innerHTML = `<h3>Account</h3>
+      <p class="pnote">${status.needsSetup ? "Il catalogo è nuovo: crea il tuo account per iniziare." : "Accedi per aggiungere e modificare i tuoi dischi."}</p>
+      <button class="btn" data-act="${status.needsSetup ? "setup" : "login"}">${status.needsSetup ? "Crea il tuo account" : "Accedi"}</button>
+      ${coll ? `<div style="margin-top:16px">${coll}</div>` : ""}`;
+  } else {
+    const empty = C.owner?.mine && !(users.find(u => u.username === me.username)?.count);
+    sec.innerHTML = `<h3>Account</h3>
+      <p class="pnote">Sei entrato come <b>${esc(me.name)}</b>${me.admin ? " · amministratore" : ""}</p>
+      ${empty ? `<div class="callout"><b>La tua collezione online è vuota.</b> Vuoi caricarci i ${C.ORIG.length} dischi del catalogo attuale, con aneddoti e tutto?<button class="btn" data-act="seed">Carica i ${C.ORIG.length} dischi</button></div>` : ""}
+      <div class="alist">
+        <button data-act="add">＋ Aggiungi un disco</button>
+        <button data-act="import">Importa il CSV di Music Buddy</button>
+        ${me.admin ? `<button data-act="users">Profili e utenti</button>` : ""}
+        <button data-act="password">Cambia password</button>
+        <button data-act="logout">Esci</button>
+      </div>
+      ${coll ? `<div style="margin-top:16px">${coll}</div>` : ""}`;
+  }
+  const co = $("#collOpts");
+  if (co) co.onclick = e => { const b = e.target.closest("[data-u]"); if (b) loadCollection(b.dataset.u); };
+}
+function drawAddButton() {
+  let b = $("#addBtn");
+  if (canEdit()) {
+    if (!b) { b = document.createElement("button"); b.id = "addBtn"; b.className = "btn"; b.dataset.act = "add"; b.innerHTML = "＋ <span class=\"bt\">Aggiungi</span>"; $("#gear").before(b); }
+  } else b?.remove();
+}
+C.tools = a => canEdit() ? `<button class="btn ghost" data-act="edit" data-id="${esc(a.id)}">Modifica</button>` : "";
+
+// ---------- accesso ----------
+function loginForm(setup) {
+  const m = modal(`<h2>${setup ? "Crea il tuo account" : "Accedi"}</h2>
+    ${setup ? `<p class="pnote">Sarai l'amministratore: dopo potrai creare il profilo per il tuo socio.</p>` : ""}
+    <form id="lf" class="form">
+      ${setup ? `<label>Il tuo nome<input name="name" autocomplete="name" required placeholder="Gabriele"></label>` : ""}
+      <label>Nome utente<input name="username" autocomplete="username" autocapitalize="none" required placeholder="gabriele"></label>
+      <label>Password<input name="password" type="password" autocomplete="${setup ? "new-password" : "current-password"}" required minlength="6"></label>
+      <p class="ferr" id="lerr"></p>
+      <div class="mact"><button class="btn" type="submit">${setup ? "Crea account" : "Entra"}</button><button class="btn ghost" type="button" data-close>Annulla</button></div>
+    </form>`, "small");
+  m.querySelector("#lf").onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target)), btn = e.submitter;
+    busy(btn, true);
+    try {
+      const r = await api(setup ? "/api/setup" : "/api/login", { method: "POST", body: f });
+      token = r.token; me = r.user; ls.set("sessione", token); ls.set("utente", me);
+      status.needsSetup = false;
+      closeModal(); toast("Ciao " + me.name + "!");
+      users = await api("/api/users").catch(() => users);
+      await loadCollection(me.username);
+    } catch (err) { $("#lerr").textContent = err.message; busy(btn, false); }
+  };
+}
+async function logout() {
+  try { await api("/api/logout", { method: "POST" }); } catch {}
+  token = null; me = null; ls.set("sessione", null); ls.set("utente", null);
+  drawAccount(); drawAddButton(); C.list(); toast("Sei uscito.");
+  if (location.hash.length > 1) C.show(decodeURIComponent(location.hash.slice(1)));
+}
+
+// ---------- brani: da testo a lati e viceversa ----------
+const dur = s => { const m = String(s || "").match(/^(\d+):(\d{2})(?::(\d{2}))?$/); return m ? (m[3] ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2])) : 0; };
+function groupsToText(groups) {
+  return (groups || []).map(g => (g.side ? g.side + ":\n" : "") + g.tracks.map(t => `${t[0] ? t[0] + ". " : ""}${t[1]}${t[2] ? " (" + C.mmss(t[2]) + ")" : ""}`).join("\n")).join("\n\n");
+}
+function textToGroups(txt) {
+  const groups = []; let g = null;
+  for (let line of txt.split("\n")) {
+    line = line.trim(); if (!line) continue;
+    const head = line.match(/^(.{1,40}):$/);
+    if (head) { g = { side: head[1].trim(), tracks: [] }; groups.push(g); continue; }
+    if (!g) { g = { side: "", tracks: [] }; groups.push(g); }
+    let m = line.match(/^(.*?)\s*[(\[]?(\d{1,2}:\d{2}(?::\d{2})?)[)\]]?$/), d = 0;
+    if (m && m[1]) { line = m[1]; d = dur(m[2]); }
+    const n = line.match(/^([A-Za-z]{0,3}\d{1,3}[a-z]?)[.)]\s+(.+)$/);
+    g.tracks.push(n ? [n[1], n[2], d] : [String(g.tracks.length + 1), line, d]);
+  }
+  return groups;
+}
+
+// ---------- scheda di modifica ----------
+const F = [
+  ["artist", "Artista", "text", 1], ["title", "Titolo", "text", 1], ["year", "Anno", "text"], ["country", "Paese", "text"],
+  ["media", "Supporto", "text", 0, "Vinile, CD, Cassetta…"], ["format", "Formato", "text", 0, "LP, Album, Box set…"], ["discs", "Numero dischi", "number"],
+  ["genres", "Generi", "text", 0, "separati da virgola"], ["styles", "Stili", "text", 0, "separati da virgola"],
+  ["label", "Etichetta", "text"], ["catno", "N° di catalogo", "text"], ["barcode", "Barcode", "text"], ["added", "Aggiunto il", "date"],
+];
+function editor(a) {
+  const isNew = !a;
+  a = a ? JSON.parse(JSON.stringify(a)) : { groups: [], credits: [], added: new Date().toISOString().slice(0, 10), media: "Vinile", discs: "1" };
+  const m = modal(`<div class="ehead"><h2>${isNew ? "Nuovo disco" : "Modifica disco"}</h2><button class="x" data-close aria-label="Chiudi">✕</button></div>
+    <div class="esearch">
+      <label class="lbl">Cerca su internet per copertina${isNew ? ", titolo e brani" : " migliore"}</label>
+      <div class="srow"><input id="eq" type="search" value="${esc([a.artist, a.title].filter(Boolean).join(" "))}" placeholder="Artista e titolo"><button class="btn" id="eqb" type="button">Cerca</button></div>
+      <div class="cres" id="cres"></div>
+    </div>
+    <form id="ef" class="form egrid">
+      <div class="ecov"><div class="cprev" id="cprev">${a.cover ? `<img src="${esc(a.cover)}" alt="">` : "<span>Nessuna copertina</span>"}</div>
+        <label>Indirizzo della copertina<input name="cover" id="ecover" value="${esc(a.cover)}" placeholder="https://…"></label>
+        <label class="upl">Oppure carica una foto<input type="file" accept="image/*" id="efile"></label></div>
+      <div class="efields">${F.map(([k, l, t, req, ph]) => `<label class="${k === "artist" || k === "title" ? "wide" : ""}">${l}${req ? " *" : ""}<input name="${k}" type="${t}" value="${esc(a[k] ?? "")}" ${req ? "required" : ""} ${ph ? `placeholder="${esc(ph)}"` : ""}></label>`).join("")}</div>
+      <label class="full">Brani <small>Un brano per riga. Scrivi "Lato A:" su una riga per cominciare un lato. La durata tra parentesi, per esempio (3:45).</small>
+        <textarea name="tracks" rows="12" spellcheck="false">${esc(groupsToText(a.groups))}</textarea></label>
+      <label class="full">Aneddoto<textarea name="anecdote" rows="3">${esc(a.anecdote)}</textarea></label>
+      <label class="full">Musicisti <small>separati da virgola</small><textarea name="credits" rows="2">${esc((a.credits || []).join(", "))}</textarea></label>
+      <label class="full">Note personali<textarea name="notes" rows="2" placeholder="Dove l'hai comprato, condizioni, firme…">${esc(a.notes)}</textarea></label>
+      <p class="ferr full" id="eerr"></p>
+      <div class="mact full">
+        <button class="btn" type="submit">${isNew ? "Aggiungi alla collezione" : "Salva le modifiche"}</button>
+        <button class="btn ghost" type="button" data-close>Annulla</button>
+        ${isNew ? "" : `<button class="btn danger" type="button" id="edel">Elimina disco</button>`}
+      </div>
+    </form>`, "wide");
+  const f = m.querySelector("#ef");
+  const setCover = url => { f.cover.value = url; $("#cprev").innerHTML = url ? `<img src="${esc(url)}" alt="">` : "<span>Nessuna copertina</span>"; };
+  f.cover.oninput = () => setCover(f.cover.value.trim());
+  // foto dal telefono o dal computer: la rimpicciolisco e la salvo nel disco
+  m.querySelector("#efile").onchange = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    const bmp = await createImageBitmap(file).catch(() => null);
+    if (!bmp) return toast("Non riesco a leggere questa immagine.", 1);
+    const s = Math.min(1, 900 / Math.max(bmp.width, bmp.height)), cv = document.createElement("canvas");
+    cv.width = Math.round(bmp.width * s); cv.height = Math.round(bmp.height * s);
+    cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+    setCover(cv.toDataURL("image/jpeg", .82));
+  };
+  const search = async () => {
+    const q = $("#eq").value.trim(); if (!q) return;
+    const box = $("#cres"); box.innerHTML = `<p class="pnote">Cerco…</p>`;
+    try {
+      const res = await api("/api/covers?q=" + encodeURIComponent(q));
+      box.innerHTML = res.length ? res.map((r, i) => `<div class="cr"><img src="${esc(r.thumb)}" alt="" loading="lazy"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.year ? " · " + esc(r.year) : ""}</span><small>${esc(r.src)} · ${r.size}px</small>
+        <button type="button" class="mini" data-cov="${i}">Usa copertina</button>${r.src === "Deezer" ? `<button type="button" class="mini ghost" data-fill="${esc(r.id.slice(2))}" data-cov2="${i}">Usa tutto</button>` : ""}</div>`).join("")
+        : `<p class="pnote">Nessun risultato. Prova con parole diverse.</p>`;
+      box.onclick = async e => {
+        const b = e.target.closest("button"); if (!b) return;
+        if (b.dataset.cov) { setCover(res[+b.dataset.cov].url); toast("Copertina scelta."); }
+        if (b.dataset.fill) {
+          busy(b, true);
+          try {
+            const d = await api("/api/lookup?id=" + encodeURIComponent(b.dataset.fill));
+            for (const k of ["artist", "title", "year", "label", "genres", "barcode"]) if (d[k] && (isNew || !f[k].value)) f[k].value = d[k];
+            if (d.groups?.length && (isNew || !f.tracks.value.trim())) f.tracks.value = groupsToText(d.groups);
+            setCover(res[+b.dataset.cov2].url);
+            toast("Dati compilati: controlla i lati e i brani.");
+          } catch (err) { toast(err.message, 1); }
+          busy(b, false);
+        }
+      };
+    } catch (err) { box.innerHTML = `<p class="ferr">${esc(err.message)}</p>`; }
+  };
+  $("#eqb").onclick = search;
+  $("#eq").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); search(); } };
+  if (!isNew) m.querySelector("#edel").onclick = async () => {
+    if (!await ask(`Eliminare "${a.title}" dalla collezione?`, "Elimina", 1)) return;
+    try { await api("/api/albums/" + encodeURIComponent(a.id), { method: "DELETE" }); commit(C.D.filter(x => x.id !== a.id)); location.hash = ""; toast("Disco eliminato."); }
+    catch (err) { toast(err.message, 1); }
+  };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const btn = e.submitter; busy(btn, true);
+    const v = Object.fromEntries(new FormData(f));
+    const out = { ...a };
+    for (const [k] of F) out[k] = (v[k] ?? "").toString().trim();
+    out.cover = v.cover.trim(); out.anecdote = v.anecdote.trim(); out.notes = v.notes.trim();
+    out.credits = v.credits.split(",").map(x => x.trim()).filter(Boolean);
+    out.groups = textToGroups(v.tracks);
+    delete out.n; delete out.updated;
+    try {
+      const saved = isNew ? await api("/api/albums", { method: "POST", body: out }) : await api("/api/albums/" + encodeURIComponent(a.id), { method: "PUT", body: out });
+      commit(isNew ? [...C.D, saved] : C.D.map(x => x.id === a.id ? saved : x));
+      closeModal(); toast(isNew ? "Disco aggiunto!" : "Modifiche salvate.");
+      location.hash = saved.id;
+    } catch (err) { $("#eerr").textContent = err.message; busy(btn, false); }
+  };
+}
+function commit(arr) {
+  C.setData(arr);
+  if (C.owner) { ls.set("cache_" + C.owner.username, C.D); const u = users.find(u => u.username === C.owner.username); if (u) u.count = C.D.length; }
+  C.rerenderShelf(); drawAccount();
+}
+
+// ---------- caricare il catalogo attuale nel database ----------
+async function seed() {
+  if (!await ask(`Carico i ${C.ORIG.length} dischi del catalogo nella tua collezione online?`, "Carica")) return;
+  toast("Carico i dischi…");
+  try {
+    const r = await api("/api/import", { method: "POST", body: { albums: C.ORIG } });
+    users = await api("/api/users"); await loadCollection(me.username);
+    toast(`Fatto: ${r.added} dischi caricati.`);
+  } catch (err) { toast(err.message, 1); }
+}
+
+// ---------- importazione CSV di Music Buddy ----------
+function parseCSV(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const head = rows.shift().map(h => h.replace(/^\uFEFF/, "").trim());
+  return rows.filter(r => r.length > 1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
+}
+function sideOf(title) {
+  const m = title.match(/^([A-Za-z]{1,3}\d{0,2}[a-z]?(?:-\d+)?|\d+(?:-\d+)?|DVD-?\d+)\.\s+(.*)$/);
+  if (!m) return ["", "", title];
+  const [, code, name] = m;
+  let x;
+  if ((x = code.match(/^CD(\d*)-(\d+)$/i))) return [`CD ${x[1] || 1}`, x[2], name];
+  if (/^CD\d+$/i.test(code)) return ["CD", code.slice(2), name];
+  if (/^DVD-?\d+$/i.test(code)) return ["DVD", code.replace(/\D/g, ""), name];
+  if ((x = code.match(/^(\d+)-(\d+)$/))) return [`Disco ${x[1]}`, x[2], name];
+  if (/^\d+$/.test(code)) return ["", code, name];
+  if ((x = code.match(/^([A-Za-z])(\d+[a-z]?)$/))) return [`Lato ${x[1].toUpperCase()}`, x[2], name];
+  return ["", code, name];
+}
+function fromMusicBuddy(r) {
+  let tracks = []; try { tracks = JSON.parse(r["Tracks"] || "[]"); } catch {}
+  const groups = [];
+  for (const t of tracks) {
+    const [g, n, name] = sideOf(t.title || "");
+    if (!groups.length || groups[groups.length - 1].side !== g) groups.push({ side: g, tracks: [] });
+    groups[groups.length - 1].tracks.push([n, name, parseInt(t.duration) || 0]);
+  }
+  return {
+    artist: (r["Artist"] || "").replace(/ \(\d+\)$/, ""), title: r["Title"] || "", year: r["Release Year"] || "", country: r["Country"] || "",
+    format: r["Format"] || "", media: r["Media"] || "", discs: r["Number Of Volumes"] || "",
+    genres: (r["Genres"] || "").replace(/,/g, ", "), styles: (r["Styles"] || "").replace(/,/g, ", "), label: (r["Labels"] || "").replace(/,/g, ", "),
+    catno: r["Catalog Number"] || "", barcode: r["UPC-EAN13"] || "", discogs: r["discogs Release ID"] || "", cover: r["Uploaded Image URL"] || "",
+    added: (r["Date Added"] || "").slice(0, 10).replace(/\//g, "-"), credits: (r["Performers"] || "").split(",").map(x => x.trim()).filter(Boolean),
+    anecdote: "", notes: r["Notes"] || "", groups,
+  };
+}
+function importForm() {
+  const m = modal(`<h2>Importa da Music Buddy</h2>
+    <p class="pnote">In Music Buddy esporta la libreria in CSV, poi scegli il file qui. I dischi che hai già restano come sono (con le tue modifiche e gli aneddoti); vengono aggiunti solo quelli nuovi.</p>
+    <label class="upl big">Scegli il file CSV<input type="file" accept=".csv,text/csv" id="csvf"></label>
+    <label class="tg"><input type="checkbox" id="csvu"><span>Aggiorna anche i dischi che ho già (sovrascrive le modifiche)</span></label>
+    <p class="pnote" id="csvi"></p>
+    <div class="mact"><button class="btn" id="csvgo" disabled>Importa</button><button class="btn ghost" data-close>Chiudi</button></div>`, "small");
+  let rows = [];
+  m.querySelector("#csvf").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { rows = parseCSV(await f.text()).filter(r => r["Title"]); $("#csvi").textContent = `Trovati ${rows.length} dischi nel file.`; $("#csvgo").disabled = !rows.length; }
+    catch { $("#csvi").textContent = "Il file non sembra un CSV di Music Buddy."; }
+  };
+  m.querySelector("#csvgo").onclick = async e => {
+    busy(e.target, true);
+    try {
+      const r = await api("/api/import", { method: "POST", body: { albums: rows.map(fromMusicBuddy), update: $("#csvu").checked } });
+      users = await api("/api/users"); await loadCollection(me.username);
+      closeModal(); toast(`Importati: ${r.added} nuovi${r.updated ? ", " + r.updated + " aggiornati" : ""}${r.skipped ? ", " + r.skipped + " già presenti" : ""}.`);
+    } catch (err) { $("#csvi").textContent = err.message; busy(e.target, false); }
+  };
+}
+
+// ---------- profili (solo amministratore) ----------
+async function usersForm() {
+  users = await api("/api/users").catch(() => users);
+  const m = modal(`<h2>Profili e utenti</h2>
+    <ul class="ulist">${users.map(u => `<li><b>${esc(u.name)}</b> <span>@${esc(u.username)} · ${u.count} dischi</span>${u.username !== me.username ? `<button class="mini ghost" data-del="${esc(u.username)}">Elimina</button>` : ""}</li>`).join("")}</ul>
+    <h3>Nuovo profilo</h3>
+    <form id="uf" class="form">
+      <label>Nome<input name="name" required placeholder="Tony"></label>
+      <label>Nome utente<input name="username" required autocapitalize="none" placeholder="tony"></label>
+      <label>Password provvisoria<input name="password" required minlength="6" autocomplete="new-password"></label>
+      <p class="pnote">Dagli nome utente e password: entrando potrà cambiarla e caricare i suoi dischi.</p>
+      <p class="ferr" id="uerr"></p>
+      <div class="mact"><button class="btn" type="submit">Crea profilo</button><button class="btn ghost" type="button" data-close>Chiudi</button></div>
+    </form>`, "small");
+  m.querySelector("#uf").onsubmit = async e => {
+    e.preventDefault();
+    try { await api("/api/users", { method: "POST", body: Object.fromEntries(new FormData(e.target)) }); toast("Profilo creato."); usersForm(); drawAccount(); }
+    catch (err) { $("#uerr").textContent = err.message; }
+  };
+  m.querySelector(".ulist").onclick = async e => {
+    const b = e.target.closest("[data-del]"); if (!b) return;
+    if (!await ask(`Eliminare il profilo ${b.dataset.del} e tutti i suoi dischi?`, "Elimina", 1)) return usersForm();
+    try { await api("/api/users/" + encodeURIComponent(b.dataset.del), { method: "DELETE" }); toast("Profilo eliminato."); usersForm(); }
+    catch (err) { toast(err.message, 1); }
+  };
+}
+function passwordForm() {
+  const m = modal(`<h2>Cambia password</h2><form id="pf" class="form">
+    <label>Password attuale<input name="old" type="password" required autocomplete="current-password"></label>
+    <label>Nuova password<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
+    <p class="ferr" id="perr"></p>
+    <div class="mact"><button class="btn" type="submit">Salva</button><button class="btn ghost" type="button" data-close>Annulla</button></div></form>`, "small");
+  m.querySelector("#pf").onsubmit = async e => {
+    e.preventDefault();
+    try { await api("/api/password", { method: "POST", body: Object.fromEntries(new FormData(e.target)) }); closeModal(); toast("Password cambiata."); }
+    catch (err) { $("#perr").textContent = err.message; }
+  };
+}
+
+// ---------- pulsanti ----------
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const act = b.dataset.act;
+  if (act === "login") loginForm(false);
+  else if (act === "setup") loginForm(true);
+  else if (act === "logout") logout();
+  else if (act === "add") { $("#panel").hidden || $("#closeP").click(); editor(null); }
+  else if (act === "edit") { const a = C.D.find(x => x.id === b.dataset.id); if (a) { $("#pull").hidden = true; editor(a); } }
+  else if (act === "seed") seed();
+  else if (act === "import") importForm();
+  else if (act === "users") usersForm();
+  else if (act === "password") passwordForm();
+});
+
+// ---------- avvio ----------
+(async () => {
+  drawAccount();
+  if (!API) return;
+  try {
+    [status, users] = await Promise.all([api("/api/status"), api("/api/users")]);
+    if (token) { try { me = (await api("/api/me")).user; ls.set("utente", me); } catch { me = null; } }
+  } catch { /* senza internet: si usa la copia salvata */ }
+  const want = ls.get("collezione") || me?.username || users[0]?.username;
+  if (users.length || ls.get("cache_" + want)) await loadCollection(want);
+  drawAccount(); drawAddButton();
+})();
+}
