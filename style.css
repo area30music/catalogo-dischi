@@ -540,3 +540,7 @@ body.lite .sb{filter:brightness(1.5) saturate(1.1)}
 .row{contain:layout style}
 @media (hover:none){.fl .refl{display:none}.fl .sleeve{box-shadow:0 16px 30px rgba(0,0,0,.5)}}
 body.lite .fl .refl{display:none}
+.modesrow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:22px}
+.modesrow .modes{margin-top:0}
+.randbtn{min-height:48px;border-radius:99px}
+.randbtn svg{flex:none}

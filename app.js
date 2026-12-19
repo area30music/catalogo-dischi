@@ -51,9 +51,13 @@ $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return
 
 let cur = D, view = "grid";
 // impostazioni salvate nel browser
-const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: true, start: "last", kspeed: "1", lite: false };
+const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: false, start: "flow", kspeed: "1", lite: false, sv: 2 };
 let S = { ...DEF };
-try { Object.assign(S, JSON.parse(localStorage.getItem("impostazioni") || "{}")); } catch {}
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem("impostazioni") || "{}") || {}; } catch {}
+Object.assign(S, saved);
+// impostazioni vecchie: ora il sito parte sempre su Sfoglia
+if ((saved.sv || 0) < 2) { S.start = "flow"; S.tab = false; S.sv = 2; }
 try { const v = localStorage.getItem("vista"); if (v && !localStorage.getItem("impostazioni")) S.view = v; } catch {}
 view = S.start && S.start !== "last" ? S.start : S.view;
 // su iPad e tablet si apre direttamente lo scaffale
