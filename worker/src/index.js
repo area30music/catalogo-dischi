@@ -1,0 +1,264 @@
+// API del Catalogo dischi: login, profili e dischi salvati nel database D1 di Cloudflare.
+// Il sito (GitHub Pages) legge e scrive i dischi qui.
+
+const SESSION_DAYS = 60;
+const enc = new TextEncoder();
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type,Authorization",
+  "Access-Control-Max-Age": "86400",
+};
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...cors } });
+const err = (msg, status = 400) => json({ error: msg }, status);
+
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+const randomHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+
+async function hashPassword(password, salt) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 100000 }, key, 256);
+  return hex(bits);
+}
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+const cleanUser = u => (u || "").toString().trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+
+async function currentUser(req, env) {
+  const h = req.headers.get("Authorization") || "";
+  const token = h.startsWith("Bearer ") ? h.slice(7) : "";
+  if (!token) return null;
+  const row = await env.DB.prepare(
+    "SELECT u.id, u.username, u.name, u.admin, s.expires FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?"
+  ).bind(token).first();
+  if (!row || row.expires < Date.now()) return null;
+  return { id: row.id, username: row.username, name: row.name, admin: !!row.admin, token };
+}
+
+async function newSession(env, userId) {
+  const token = randomHex(32);
+  await env.DB.prepare("INSERT INTO sessions (token, user_id, expires) VALUES (?, ?, ?)")
+    .bind(token, userId, Date.now() + SESSION_DAYS * 864e5).run();
+  return token;
+}
+
+async function createUser(env, { username, name, password, admin }) {
+  username = cleanUser(username);
+  if (username.length < 2) throw new Error("Il nome utente deve avere almeno 2 caratteri (lettere e numeri).");
+  if ((password || "").length < 6) throw new Error("La password deve avere almeno 6 caratteri.");
+  const exists = await env.DB.prepare("SELECT 1 FROM users WHERE username = ?").bind(username).first();
+  if (exists) throw new Error("Esiste già un utente con questo nome.");
+  const salt = randomHex(16);
+  const pass_hash = await hashPassword(password, salt);
+  const r = await env.DB.prepare("INSERT INTO users (username, name, pass_hash, salt, admin, created) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(username, (name || username).toString().slice(0, 60), pass_hash, salt, admin ? 1 : 0, new Date().toISOString()).run();
+  return { id: r.meta.last_row_id, username };
+}
+
+// pulisce un disco ricevuto dal sito, tenendo solo i campi previsti
+const FIELDS = ["artist", "title", "year", "country", "format", "media", "discs", "genres", "styles", "label", "catno", "barcode", "discogs", "cover", "added", "anecdote", "video", "notes"];
+function cleanAlbum(a) {
+  const o = {};
+  for (const f of FIELDS) o[f] = (a?.[f] ?? "").toString().slice(0, f === "anecdote" || f === "notes" ? 4000 : f === "cover" ? 1000 : 300);
+  o.credits = Array.isArray(a?.credits) ? a.credits.slice(0, 200).map(x => String(x).slice(0, 120)) : [];
+  o.groups = Array.isArray(a?.groups) ? a.groups.slice(0, 60).map(g => ({
+    side: String(g?.side ?? "").slice(0, 40),
+    tracks: Array.isArray(g?.tracks) ? g.tracks.slice(0, 200).map(t => [String(t?.[0] ?? "").slice(0, 12), String(t?.[1] ?? "").slice(0, 300), Math.max(0, Math.min(36000, parseInt(t?.[2]) || 0))]) : [],
+  })) : [];
+  if (!o.title.trim()) throw new Error("Il titolo è obbligatorio.");
+  if (!o.artist.trim()) throw new Error("L'artista è obbligatorio.");
+  return o;
+}
+const slug = s => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "disco";
+
+async function uniqueId(env, userId, base, keep) {
+  let id = base, n = 1;
+  while (true) {
+    const r = await env.DB.prepare("SELECT 1 FROM albums WHERE user_id = ? AND id = ?").bind(userId, id).first();
+    if (!r || id === keep) return id;
+    id = `${base}-${++n}`;
+  }
+}
+
+// ricerca copertine e dati su Deezer e iTunes (gratuiti, senza chiave)
+async function searchCovers(q) {
+  const out = [];
+  const [dz, it] = await Promise.allSettled([
+    fetch(`https://api.deezer.com/search/album?limit=8&q=${encodeURIComponent(q)}`).then(r => r.json()),
+    fetch(`https://itunes.apple.com/search?entity=album&limit=8&country=it&term=${encodeURIComponent(q)}`).then(r => r.json()),
+  ]);
+  if (dz.status === "fulfilled") for (const a of dz.value?.data || [])
+    if (a.cover_xl) out.push({ src: "Deezer", id: "dz" + a.id, url: a.cover_xl.replace("1000x1000", "1400x1400"), thumb: a.cover_medium, title: a.title, artist: a.artist?.name || "", size: 1000 });
+  if (it.status === "fulfilled") for (const a of it.value?.results || [])
+    if (a.artworkUrl100) out.push({ src: "iTunes", id: "it" + a.collectionId, url: a.artworkUrl100.replace("100x100bb", "1400x1400bb"), thumb: a.artworkUrl100.replace("100x100bb", "300x300bb"), title: a.collectionName, artist: a.artistName, year: (a.releaseDate || "").slice(0, 4), size: 1400 });
+  return out;
+}
+// dati di un album da Deezer, per compilare velocemente un disco nuovo
+async function lookupAlbum(deezerId) {
+  const a = await fetch(`https://api.deezer.com/album/${encodeURIComponent(deezerId)}`).then(r => r.json());
+  if (!a || a.error) throw new Error("Album non trovato.");
+  const discs = {};
+  for (const t of a.tracks?.data || []) (discs[t.disk_number || 1] ||= []).push(t);
+  const nd = Object.keys(discs).length;
+  return {
+    artist: a.artist?.name || "", title: a.title || "", year: (a.release_date || "").slice(0, 4), label: a.label || "",
+    genres: (a.genres?.data || []).map(g => g.name).join(", "), cover: a.cover_xl || "", barcode: a.upc || "",
+    groups: Object.entries(discs).map(([d, ts]) => ({ side: nd > 1 ? `Disco ${d}` : "", tracks: ts.map((t, i) => [String(i + 1), t.title, t.duration || 0]) })),
+  };
+}
+
+export default {
+  async fetch(req, env) {
+    if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+    const url = new URL(req.url);
+    const p = url.pathname.replace(/\/+$/, "");
+    const body = async () => { try { return await req.json(); } catch { return {}; } };
+    try {
+      if (p === "" || p === "/api" || p === "/api/health") return json({ ok: true, service: "catalogo-dischi" });
+
+      // primo avvio: si crea il primo utente (amministratore) solo se non ce n'è ancora nessuno
+      if (p === "/api/status") {
+        const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+        return json({ users: n.n, needsSetup: n.n === 0 });
+      }
+      if (p === "/api/setup" && req.method === "POST") {
+        const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+        if (n.n > 0) return err("Il catalogo è già configurato.", 403);
+        const b = await body();
+        const u = await createUser(env, { ...b, admin: true });
+        return json({ token: await newSession(env, u.id), user: { username: u.username, name: b.name || u.username, admin: true } });
+      }
+
+      if (p === "/api/login" && req.method === "POST") {
+        const b = await body();
+        const row = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(cleanUser(b.username)).first();
+        const ok = row && sameText(await hashPassword(b.password || "", row.salt), row.pass_hash);
+        if (!ok) { await new Promise(r => setTimeout(r, 700)); return err("Nome utente o password sbagliati.", 401); }
+        await env.DB.prepare("DELETE FROM sessions WHERE expires < ?").bind(Date.now()).run();
+        return json({ token: await newSession(env, row.id), user: { username: row.username, name: row.name, admin: !!row.admin } });
+      }
+
+      // profili pubblici: chi ha una collezione
+      if (p === "/api/users" && req.method === "GET") {
+        const r = await env.DB.prepare("SELECT u.username, u.name, (SELECT COUNT(*) FROM albums a WHERE a.user_id = u.id) AS count FROM users u ORDER BY u.id").all();
+        return json(r.results);
+      }
+      // dischi di una collezione (lettura libera, come il sito)
+      if (p === "/api/albums" && req.method === "GET") {
+        const who = cleanUser(url.searchParams.get("u"));
+        const u = who ? await env.DB.prepare("SELECT id, username, name FROM users WHERE username = ?").bind(who).first()
+          : await env.DB.prepare("SELECT id, username, name FROM users ORDER BY id LIMIT 1").first();
+        if (!u) return json({ user: null, albums: [] });
+        const r = await env.DB.prepare("SELECT id, data, updated FROM albums WHERE user_id = ?").bind(u.id).all();
+        return json({ user: { username: u.username, name: u.name }, albums: r.results.map(x => ({ ...JSON.parse(x.data), id: x.id, updated: x.updated })) });
+      }
+
+      // da qui in poi serve il login
+      const me = await currentUser(req, env);
+      if (!me) return err("Devi accedere.", 401);
+
+      if (p === "/api/me") return json({ user: { username: me.username, name: me.name, admin: me.admin } });
+      if (p === "/api/logout" && req.method === "POST") {
+        await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(me.token).run();
+        return json({ ok: true });
+      }
+      if (p === "/api/password" && req.method === "POST") {
+        const b = await body();
+        const row = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(me.id).first();
+        if (!sameText(await hashPassword(b.old || "", row.salt), row.pass_hash)) return err("La password attuale non è giusta.", 401);
+        if ((b.password || "").length < 6) return err("La nuova password deve avere almeno 6 caratteri.");
+        const salt = randomHex(16);
+        await env.DB.prepare("UPDATE users SET pass_hash = ?, salt = ? WHERE id = ?").bind(await hashPassword(b.password, salt), salt, me.id).run();
+        await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token != ?").bind(me.id, me.token).run();
+        return json({ ok: true });
+      }
+      // l'amministratore crea i profili per gli altri (es. il socio)
+      if (p === "/api/users" && req.method === "POST") {
+        if (!me.admin) return err("Solo l'amministratore può creare profili.", 403);
+        const b = await body();
+        const u = await createUser(env, { username: b.username, name: b.name, password: b.password, admin: false });
+        return json({ ok: true, user: u });
+      }
+      if (p.startsWith("/api/users/") && req.method === "DELETE") {
+        if (!me.admin) return err("Solo l'amministratore può eliminare profili.", 403);
+        const who = cleanUser(decodeURIComponent(p.slice(11)));
+        const u = await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(who).first();
+        if (!u || u.id === me.id) return err("Profilo non eliminabile.");
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM albums WHERE user_id = ?").bind(u.id),
+          env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(u.id),
+          env.DB.prepare("DELETE FROM users WHERE id = ?").bind(u.id),
+        ]);
+        return json({ ok: true });
+      }
+
+      // nuovo disco
+      if (p === "/api/albums" && req.method === "POST") {
+        const a = cleanAlbum(await body());
+        if (!a.added) a.added = new Date().toISOString().slice(0, 10);
+        const id = await uniqueId(env, me.id, slug(`${a.artist} ${a.title}`));
+        const now = new Date().toISOString();
+        await env.DB.prepare("INSERT INTO albums (id, user_id, data, updated) VALUES (?, ?, ?, ?)").bind(id, me.id, JSON.stringify(a), now).run();
+        return json({ ...a, id, updated: now });
+      }
+      // modifica / eliminazione di un disco
+      if (p.startsWith("/api/albums/")) {
+        const id = decodeURIComponent(p.slice(12));
+        if (req.method === "PUT") {
+          const a = cleanAlbum(await body());
+          const now = new Date().toISOString();
+          const r = await env.DB.prepare("UPDATE albums SET data = ?, updated = ? WHERE user_id = ? AND id = ?").bind(JSON.stringify(a), now, me.id, id).run();
+          if (!r.meta.changes) return err("Disco non trovato.", 404);
+          return json({ ...a, id, updated: now });
+        }
+        if (req.method === "DELETE") {
+          await env.DB.prepare("DELETE FROM albums WHERE user_id = ? AND id = ?").bind(me.id, id).run();
+          return json({ ok: true });
+        }
+      }
+      // importazione di molti dischi insieme (CSV di Music Buddy o catalogo iniziale)
+      if (p === "/api/import" && req.method === "POST") {
+        const b = await body();
+        const list = Array.isArray(b.albums) ? b.albums.slice(0, 5000) : [];
+        if (b.replace) await env.DB.prepare("DELETE FROM albums WHERE user_id = ?").bind(me.id).run();
+        const existing = await env.DB.prepare("SELECT id, data FROM albums WHERE user_id = ?").bind(me.id).all();
+        const keyOf = a => (a.discogs ? "d" + a.discogs : "t" + slug(a.artist + " " + a.title)) + "|" + (a.catno || "");
+        const have = new Map(existing.results.map(r => [keyOf(JSON.parse(r.data)), r.id]));
+        const ids = new Set(existing.results.map(r => r.id));
+        const now = new Date().toISOString();
+        let added = 0, updated = 0, skipped = 0;
+        const stmts = [];
+        for (const raw of list) {
+          let a; try { a = cleanAlbum(raw); } catch { skipped++; continue; }
+          const k = keyOf(a), old = have.get(k);
+          if (old) {
+            if (!b.update) { skipped++; continue; }
+            stmts.push(env.DB.prepare("UPDATE albums SET data = ?, updated = ? WHERE user_id = ? AND id = ?").bind(JSON.stringify(a), now, me.id, old));
+            updated++;
+          } else {
+            let base = (raw.id && /^[a-z0-9-]{1,120}$/.test(raw.id)) ? raw.id : slug(`${a.artist} ${a.title}`), id = base, n = 1;
+            while (ids.has(id)) id = `${base}-${++n}`;
+            ids.add(id); have.set(k, id);
+            stmts.push(env.DB.prepare("INSERT INTO albums (id, user_id, data, updated) VALUES (?, ?, ?, ?)").bind(id, me.id, JSON.stringify(a), now));
+            added++;
+          }
+        }
+        for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+        return json({ added, updated, skipped });
+      }
+
+      if (p === "/api/covers" && req.method === "GET") return json(await searchCovers(url.searchParams.get("q") || ""));
+      if (p === "/api/lookup" && req.method === "GET") return json(await lookupAlbum(url.searchParams.get("id") || ""));
+
+      return err("Non trovato.", 404);
+    } catch (e) {
+      return err(e.message || "Errore del server.", 500);
+    }
+  },
+};
