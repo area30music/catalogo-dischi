@@ -375,3 +375,10 @@ body.noscroll{overflow:hidden}
   .gear:hover{transform:none}
 }
 .sheetwrap .page{transform-origin:top left}
+.ebar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;margin-top:10px;align-items:center}
+.ebar .btn{justify-content:center}
+@media (max-width:760px){.ebar{grid-template-columns:1fr}}
+.scan{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.92);display:grid;place-items:center;padding:16px}
+.scanbox{width:min(520px,100%);display:grid;gap:14px;justify-items:center;color:#fff;text-align:center}
+#qrr{width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:240px}
+#qrr video{width:100%!important;height:auto!important;display:block}

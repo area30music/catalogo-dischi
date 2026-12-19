@@ -99,7 +99,7 @@ async function searchCovers(q, debug) {
   ]);
   if (debug) return { deezer: dz.status === "fulfilled" ? (dz.value?.data || []).length : String(dz.reason), itunes: it.status === "fulfilled" ? (it.value?.results || []).length : String(it.reason) };
   if (dz.status === "fulfilled") for (const a of dz.value?.data || [])
-    if (a.cover_xl) out.push({ src: "Deezer", id: "dz" + a.id, url: a.cover_xl.replace("1000x1000", "1400x1400"), thumb: a.cover_medium, title: a.title, artist: a.artist?.name || "", size: 1000 });
+    if (a.cover_xl) out.push({ src: "Deezer", id: "dz" + a.id, url: a.cover_xl, thumb: a.cover_medium, title: a.title, artist: a.artist?.name || "", size: 1000 });
   if (it.status === "fulfilled") for (const a of it.value?.results || [])
     if (a.artworkUrl100) out.push({ src: "iTunes", id: "it" + a.collectionId, url: a.artworkUrl100.replace("100x100bb", "1400x1400bb"), thumb: a.artworkUrl100.replace("100x100bb", "300x300bb"), title: a.collectionName, artist: a.artistName, year: (a.releaseDate || "").slice(0, 4), size: 1400 });
   return out;
@@ -116,6 +116,44 @@ async function lookupAlbum(deezerId) {
     genres: (a.genres?.data || []).map(g => g.name).join(", "), cover: a.cover_xl || "", barcode: a.upc || "",
     groups: Object.entries(discs).map(([d, ts]) => ({ side: nd > 1 ? `Disco ${d}` : "", tracks: ts.map((t, i) => [String(i + 1), t.title, t.duration || 0]) })),
   };
+}
+
+// ricerca per codice a barre: prima MusicBrainz (ha i lati dei vinili e il n° di catalogo), poi Deezer
+const MB_UA = { headers: { "User-Agent": "CatalogoDischi/1.0 ( https://github.com/area30music/catalogo-dischi )", Accept: "application/json" } };
+const mediaIt = f => /vinyl|12"|7"|10"/i.test(f) ? "Vinile" : /cd/i.test(f) ? "CD" : /cassette/i.test(f) ? "Cassetta" : /dvd/i.test(f) ? "DVD" : f || "";
+async function byBarcode(code) {
+  code = (code || "").replace(/\D/g, "");
+  if (code.length < 8) throw new Error("Codice a barre non valido.");
+  const s = await fetch(`https://musicbrainz.org/ws/2/release/?query=barcode:${code}&fmt=json&limit=5`, MB_UA).then(r => r.json()).catch(() => null);
+  const rel = s?.releases?.[0];
+  if (rel) {
+    const r = await fetch(`https://musicbrainz.org/ws/2/release/${rel.id}?inc=artist-credits+labels+recordings+release-groups+genres&fmt=json`, MB_UA).then(x => x.json());
+    const media = r.media || [];
+    const groups = [];
+    media.forEach((m, mi) => {
+      for (const t of m.tracks || []) {
+        const num = String(t.number || t.position || "");
+        const side = /^[A-Za-z]\d*/.test(num) && !/^\d/.test(num) ? "Lato " + num[0].toUpperCase() : media.length > 1 ? `${mediaIt(m.format) || "Disco"} ${mi + 1}` : "";
+        const n = /^[A-Za-z]/.test(num) ? num.slice(1) || "1" : num;
+        if (!groups.length || groups[groups.length - 1].side !== side) groups.push({ side, tracks: [] });
+        groups[groups.length - 1].tracks.push([n, t.title || t.recording?.title || "", Math.round((t.length || 0) / 1000)]);
+      }
+    });
+    const li = (r["label-info"] || [])[0] || {};
+    const genres = [...(r.genres || []), ...(r["release-group"]?.genres || [])].sort((a, b) => b.count - a.count).map(g => g.name.replace(/\b\w/g, c => c.toUpperCase()));
+    let cover = r["cover-art-archive"]?.front ? `https://coverartarchive.org/release/${r.id}/front-1200` : "";
+    const artist = (r["artist-credit"] || []).map(a => a.name + (a.joinphrase || "")).join("").trim();
+    if (!cover) { const c = await searchCovers(`${artist} ${r.title}`).catch(() => []); cover = c[0]?.url || ""; }
+    return {
+      source: "MusicBrainz", artist, title: r.title || "", year: (r.date || "").slice(0, 4), country: r.country || "",
+      label: li.label?.name || "", catno: li["catalog-number"] || "", barcode: r.barcode || code,
+      media: mediaIt(media[0]?.format), format: r["release-group"]?.["primary-type"] === "Album" ? "LP, Album" : (r["release-group"]?.["primary-type"] || ""),
+      discs: String(media.length || ""), genres: [...new Set(genres)].slice(0, 3).join(", "), cover, groups,
+    };
+  }
+  const dz = await fetch(`https://api.deezer.com/album/upc:${code}`).then(r => r.json()).catch(() => null);
+  if (dz && !dz.error && dz.id) return { source: "Deezer", ...(await lookupAlbum(dz.id)), barcode: code };
+  throw new Error("Non ho trovato questo codice a barre. Prova a cercare per artista e titolo.");
 }
 
 export default {
@@ -167,6 +205,7 @@ export default {
       // ricerca copertine e dati (libera: è solo una ricerca su Deezer e iTunes)
       if (p === "/api/covers" && req.method === "GET") return json(await searchCovers(url.searchParams.get("q") || "", url.searchParams.has("debug")));
       if (p === "/api/lookup" && req.method === "GET") return json(await lookupAlbum(url.searchParams.get("id") || ""));
+      if (p === "/api/barcode" && req.method === "GET") { try { return json(await byBarcode(url.searchParams.get("code"))); } catch (e) { return err(e.message, 404); } }
 
       // da qui in poi serve il login
       const me = await currentUser(req, env);

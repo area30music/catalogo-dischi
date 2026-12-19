@@ -179,6 +179,10 @@ function editor(a) {
   const isNew = !a;
   a = a ? JSON.parse(JSON.stringify(a)) : { groups: [], credits: [], added: new Date().toISOString().slice(0, 10), media: "Vinile", discs: "1" };
   const m = modal(`<div class="ehead"><h2>${isNew ? "Nuovo disco" : "Modifica disco"}</h2><button class="x" data-close aria-label="Chiudi">✕</button></div>
+    ${isNew ? `<div class="ebar">
+      <button class="btn" type="button" id="escan"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scansiona il codice a barre</button>
+      <div class="srow"><input id="ebc" inputmode="numeric" placeholder="oppure scrivi il codice a barre"><button class="btn ghost" type="button" id="ebcb">Cerca</button></div>
+    </div>` : ""}
     <div class="esearch">
       <label class="lbl">Cerca su internet per copertina${isNew ? ", titolo e brani" : " migliore"}</label>
       <div class="srow"><input id="eq" type="search" value="${esc([a.artist, a.title].filter(Boolean).join(" "))}" placeholder="Artista e titolo"><button class="btn" id="eqb" type="button">Cerca</button></div>
@@ -240,6 +244,24 @@ function editor(a) {
     } catch (err) { box.innerHTML = `<p class="ferr">${esc(err.message)}</p>`; }
   };
   $("#eqb").onclick = search;
+  // codice a barre: compilo tutto, tu controlli e confermi
+  const fillFrom = d => {
+    for (const k of ["artist", "title", "year", "country", "label", "catno", "barcode", "media", "format", "discs", "genres"]) if (d[k]) f[k].value = d[k];
+    if (d.groups?.length) f.tracks.value = groupsToText(d.groups);
+    if (d.cover) setCover(d.cover);
+    $("#eq").value = [d.artist, d.title].filter(Boolean).join(" ");
+  };
+  const byCode = async code => {
+    code = String(code || "").replace(/\D/g, ""); if (!code) return;
+    toast("Cerco il disco " + code + "…");
+    try { const d = await api("/api/barcode?code=" + code); fillFrom(d); toast(`Trovato su ${d.source}: controlla i dati e premi Aggiungi.`); f.querySelector("[name=artist]").scrollIntoView({ behavior: "smooth", block: "center" }); }
+    catch (err) { toast(err.message, 1); if (f.barcode) f.barcode.value = code; }
+  };
+  if (isNew) {
+    $("#escan").onclick = () => scanBarcode(byCode);
+    $("#ebcb").onclick = () => byCode($("#ebc").value);
+    $("#ebc").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); byCode($("#ebc").value); } };
+  }
   $("#eq").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); search(); } };
   if (!isNew) m.querySelector("#edel").onclick = async () => {
     if (!await ask(`Eliminare "${a.title}" dalla collezione?`, "Elimina", 1)) return;
@@ -264,6 +286,34 @@ function editor(a) {
     } catch (err) { $("#eerr").textContent = err.message; busy(btn, false); }
   };
 }
+// lettore di codici a barre con la fotocamera (libreria caricata solo quando serve)
+let qrLib = null;
+const loadLib = () => qrLib || (qrLib = new Promise((res, rej) => {
+  const s = document.createElement("script");
+  s.src = "https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js";
+  s.onload = () => res(window.Html5Qrcode); s.onerror = () => { qrLib = null; rej(new Error("Non riesco a caricare il lettore. Serve internet.")); };
+  document.head.append(s);
+}));
+async function scanBarcode(done) {
+  const box = document.createElement("div");
+  box.className = "scan";
+  box.innerHTML = `<div class="scanbox"><div id="qrr"></div><p>Inquadra il codice a barre sul retro del disco</p><button class="btn ghost" type="button" id="scx">Annulla</button></div>`;
+  document.body.append(box);
+  let q = null, closed = false;
+  const close = async () => { if (closed) return; closed = true; try { await q?.stop(); } catch {} box.remove(); };
+  box.querySelector("#scx").onclick = close;
+  try {
+    const Q = await loadLib();
+    const F = window.Html5QrcodeSupportedFormats;
+    q = new Q("qrr", { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E], verbose: false });
+    await q.start({ facingMode: "environment" }, { fps: 12, qrbox: (w, h) => ({ width: Math.min(300, w * .85), height: Math.min(150, h * .45) }) },
+      async text => { navigator.vibrate?.(60); await close(); done(text); }, () => {});
+  } catch (e) {
+    await close();
+    toast(/Permission|NotAllowed/i.test(String(e)) ? "Serve il permesso per la fotocamera." : (e.message || "Fotocamera non disponibile."), 1);
+  }
+}
+
 function commit(arr) {
   C.setData(arr);
   if (C.owner) { ls.set("cache_" + C.owner.username, C.D); const u = users.find(u => u.username === C.owner.username); if (u) u.count = C.D.length; }
