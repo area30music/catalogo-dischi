@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Catalogo dischi</title>
+<meta name="theme-color" content="#141210">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-512.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <button class="brand" id="home"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#1d1c1a" stroke="#3a3733"/><circle cx="16" cy="16" r="11" fill="none" stroke="#2e2a25"/><circle cx="16" cy="16" r="8" fill="none" stroke="#2e2a25"/><circle cx="16" cy="16" r="5" fill="#ff5a36"/><circle cx="18" cy="14.5" r="1" fill="#ffd2c4"/><circle cx="16" cy="16" r="1.2" fill="#141210"/></svg>Catalogo dischi</button>
+    <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input type="search" id="q" placeholder="Artista, album o brano" aria-label="Cerca"></label>
+    <select id="sort" aria-label="Ordina">
+      <option value="artist">A–Z per artista</option>
+      <option value="year">Per anno</option>
+      <option value="added">Ultimi arrivati</option>
+    </select>
+    <button class="btn" id="printAll"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Stampa catalogo</button>
+  </div>
+</header>
+
+<section class="hero" id="hero">
+  <div class="hero-in">
+    <div>
+      <h1>La mia<br><em>collezione</em></h1>
+      <div class="stats" id="stats"></div>
+    </div>
+    <button class="spot" id="spot"></button>
+  </div>
+</section>
+<nav class="chips" id="chips" aria-label="Generi"></nav>
+<p class="count" id="count"></p>
+<main class="grid" id="grid"></main>
+<section class="detail" id="detail" hidden></section>
+<div id="print"></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
