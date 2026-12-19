@@ -211,6 +211,16 @@ export default {
         return json({ token: await newSession(env, u.id), user: { username: u.username, name: b.name || u.username, admin: true } });
       }
 
+      // registrazione libera: ognuno ha la sua collezione privata (il primo account è l'amministratore)
+      if (p === "/api/register" && req.method === "POST") {
+        const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+        if (n.n >= 200) return err("Numero massimo di account raggiunto.", 403);
+        const b = await body();
+        let u;
+        try { u = await createUser(env, { ...b, admin: n.n === 0 }); } catch (e) { return err(e.message); }
+        return json({ token: await newSession(env, u.id), user: { username: u.username, name: (b.name || u.username).toString().slice(0, 60), admin: n.n === 0 } });
+      }
+
       if (p === "/api/login" && req.method === "POST") {
         const b = await body();
         const row = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(cleanUser(b.username)).first();
@@ -218,21 +228,6 @@ export default {
         if (!ok) { await new Promise(r => setTimeout(r, 700)); return err("Nome utente o password sbagliati.", 401); }
         await env.DB.prepare("DELETE FROM sessions WHERE expires < ?").bind(Date.now()).run();
         return json({ token: await newSession(env, row.id), user: { username: row.username, name: row.name, admin: !!row.admin } });
-      }
-
-      // profili pubblici: chi ha una collezione
-      if (p === "/api/users" && req.method === "GET") {
-        const r = await env.DB.prepare("SELECT u.username, u.name, (SELECT COUNT(*) FROM albums a WHERE a.user_id = u.id) AS count FROM users u ORDER BY u.id").all();
-        return json(r.results);
-      }
-      // dischi di una collezione (lettura libera, come il sito)
-      if (p === "/api/albums" && req.method === "GET") {
-        const who = cleanUser(url.searchParams.get("u"));
-        const u = who ? await env.DB.prepare("SELECT id, username, name FROM users WHERE username = ?").bind(who).first()
-          : await env.DB.prepare("SELECT id, username, name FROM users ORDER BY id LIMIT 1").first();
-        if (!u) return json({ user: null, albums: [] });
-        const r = await env.DB.prepare("SELECT id, data, updated FROM albums WHERE user_id = ?").bind(u.id).all();
-        return json({ user: { username: u.username, name: u.name }, albums: r.results.map(x => ({ ...JSON.parse(x.data), id: x.id, updated: x.updated })) });
       }
 
       // ricerca copertine e dati (libera: è solo una ricerca su Deezer e iTunes)
@@ -249,6 +244,22 @@ export default {
       if (!me) return err("Devi accedere.", 401);
 
       if (p === "/api/me") return json({ user: { username: me.username, name: me.name, admin: me.admin } });
+
+      // profili: solo l'amministratore vede gli altri account
+      if (p === "/api/users" && req.method === "GET") {
+        if (!me.admin) return json([{ username: me.username, name: me.name, count: (await env.DB.prepare("SELECT COUNT(*) AS n FROM albums WHERE user_id = ?").bind(me.id).first()).n }]);
+        const r = await env.DB.prepare("SELECT u.username, u.name, u.admin, u.created, (SELECT COUNT(*) FROM albums a WHERE a.user_id = u.id) AS count FROM users u ORDER BY u.id").all();
+        return json(r.results);
+      }
+      // dischi: i tuoi; l'amministratore può guardare anche quelli degli altri
+      if (p === "/api/albums" && req.method === "GET") {
+        const who = cleanUser(url.searchParams.get("u")) || me.username;
+        if (who !== me.username && !me.admin) return err("Puoi vedere solo la tua collezione.", 403);
+        const u = await env.DB.prepare("SELECT id, username, name FROM users WHERE username = ?").bind(who).first();
+        if (!u) return err("Profilo non trovato.", 404);
+        const r = await env.DB.prepare("SELECT id, data, updated FROM albums WHERE user_id = ?").bind(u.id).all();
+        return json({ user: { username: u.username, name: u.name }, albums: r.results.map(x => ({ ...JSON.parse(x.data), id: x.id, updated: x.updated })) });
+      }
       if (p === "/api/logout" && req.method === "POST") {
         await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(me.token).run();
         return json({ ok: true });
@@ -267,8 +278,8 @@ export default {
       if (p === "/api/users" && req.method === "POST") {
         if (!me.admin) return err("Solo l'amministratore può creare profili.", 403);
         const b = await body();
-        const u = await createUser(env, { username: b.username, name: b.name, password: b.password, admin: false });
-        return json({ ok: true, user: u });
+        try { const u = await createUser(env, { username: b.username, name: b.name, password: b.password, admin: false }); return json({ ok: true, user: u }); }
+        catch (e) { return err(e.message); }
       }
       if (p.startsWith("/api/users/") && req.method === "DELETE") {
         if (!me.admin) return err("Solo l'amministratore può eliminare profili.", 403);

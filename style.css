@@ -425,3 +425,44 @@ body.noscroll{overflow:hidden}
 .pleft,.pright{min-width:0}
 @media (max-width:760px){.pleft .precord .disc{display:none}.ptabs{margin-right:52px}}
 @media (max-height:520px) and (orientation:landscape){.pcard{width:100%;max-width:100vw;padding:16px 20px}.pleft .precord .disc{display:none}.pclose{position:fixed;top:10px;right:12px}.ptabs{margin-right:56px}}
+
+/* ospite: schermata di benvenuto */
+body.guest .hero,body.guest .viewbar,body.guest .count,body.guest .grid,body.guest .flow,body.guest #empty{display:none!important}
+.welcome{position:relative;overflow:hidden;min-height:calc(100vh - 70px);display:grid;align-items:center}
+.welcome::before{content:"";position:absolute;inset:0;background:radial-gradient(60% 70% at 80% 40%,#5a2a1a,transparent 70%);opacity:.8}
+.wel-in{position:relative;max-width:1100px;margin:auto;padding:40px 24px;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:40px;align-items:center}
+.wel-art .disc{width:100%;max-width:440px;margin:auto;animation:spin 12s linear infinite}
+.welcome h1{margin:0;font-stretch:125%;font-weight:800;font-size:clamp(40px,6vw,76px);line-height:.95;letter-spacing:-.025em}
+.welcome h1 em{font:italic 500 1em Newsreader,Georgia,serif;color:var(--gold)}
+.welcome p{color:var(--mut);font-size:18px;max-width:46ch;margin:18px 0 24px}
+@media (max-width:760px){.wel-in{grid-template-columns:1fr;gap:20px;padding:24px 20px}.wel-art .disc{max-width:220px}}
+.empty-state{max-width:640px;margin:30px auto 60px;padding:30px 24px;text-align:center;border:1px dashed var(--line);border-radius:18px}
+.empty-state h2{margin:0 0 8px;font-stretch:115%}.empty-state p{color:var(--mut);margin:0 0 18px}.empty-state .mact{justify-content:center}
+.linkbtn{background:none;border:0;padding:0;color:var(--acc);font:inherit;font-weight:700;cursor:pointer;text-decoration:underline}
+/* ingranaggio sempre centrato (anche su Safari meno recenti) */
+.gear{display:inline-flex;align-items:center;justify-content:center;padding:0;line-height:0}
+.gear svg{display:block;margin:auto;flex:none}
+
+/* frecce per passare al disco precedente/successivo */
+.pnav{position:absolute;right:20px;bottom:18px;z-index:3;display:flex;align-items:center;gap:10px;background:color-mix(in srgb,var(--bg2) 88%,transparent);padding:4px;border-radius:99px;border:1px solid var(--line);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.pnav span{font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums;min-width:62px;text-align:center}
+.pnav .nav{width:46px;height:46px;font-size:26px}
+.pnav .nav:disabled{opacity:.3;cursor:default}
+.pcard{padding-bottom:84px}
+@media (max-width:760px){.pnav{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));box-shadow:0 10px 30px rgba(0,0,0,.4)}.pcard{padding-bottom:100px}}
+@media (max-height:520px) and (orientation:landscape){.pnav{position:fixed;right:14px;bottom:10px}}
+
+/* vetrina */
+body.kiosk header,body.kiosk .hero,body.kiosk .viewbar,body.kiosk .count,body.kiosk .hint,body.kiosk #empty,body.kiosk .flowinfo .nav,body.kiosk #scrub{display:none!important}
+body.kiosk{cursor:none}
+body.kiosk .shelf{--h:min(66vh,560px);margin-top:6vh}
+body.kiosk .track{--cw:min(460px,60vw,56vh);padding-top:8vh}
+body.kiosk .now h2{font-size:clamp(26px,3.4vw,42px)}
+body.kiosk .grid{padding-top:30px}
+.khint{position:fixed;left:50%;top:20px;transform:translateX(-50%);z-index:80;background:rgba(0,0,0,.75);color:#fff;padding:10px 18px;border-radius:99px;font-size:15px;pointer-events:none}
+#vKiosk svg{fill:currentColor;stroke:none}
+#jserr{position:fixed;left:10px;right:10px;bottom:10px;z-index:99;background:#c8372a;color:#fff;padding:12px 14px;border-radius:12px;font:14px/1.4 system-ui,sans-serif}
+body.guest .search,body.guest #sort,body.guest #addBtn{display:none!important}
+body.nodata .viewbar,body.nodata .flow,body.nodata .grid,body.nodata .count,body.nodata .spot{display:none!important}
+body.nodata .hero{border-bottom:0}
+@media (max-width:900px){.wel-in{grid-template-columns:1fr;gap:24px;text-align:left}.wel-art .disc{max-width:260px}}

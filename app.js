@@ -1,5 +1,5 @@
 {
-const D = window.CATALOGO || [];
+const D = [];
 const ORIG = JSON.parse(JSON.stringify(D));
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -25,6 +25,8 @@ function refreshMeta() {
   $("#stats").innerHTML = [[D.length,"dischi"],[artists,"artisti"],[tracks.toLocaleString("it-IT"),"brani"]].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join("");
   const own = window.CAT?.owner;
   $("#hero h1").innerHTML = own && !own.mine ? `La collezione<br><em>di ${esc(own.name)}</em>` : "La mia<br><em>collezione</em>";
+  $("#empty").hidden = D.length > 0 || document.body.classList.contains("guest");
+  document.body.classList.toggle("nodata", !D.length);
   const withStory = D.filter(a => a.anecdote);
   const sp = withStory[new Date().getDate() % (withStory.length || 1)] || D[0];
   if (sp) {
@@ -44,7 +46,7 @@ $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return
 
 let cur = D, view = "grid";
 // impostazioni salvate nel browser
-const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: true, start: "last" };
+const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: true, start: "last", kspeed: "1" };
 let S = { ...DEF };
 try { Object.assign(S, JSON.parse(localStorage.getItem("impostazioni") || "{}")); } catch {}
 try { const v = localStorage.getItem("vista"); if (v && !localStorage.getItem("impostazioni")) S.view = v; } catch {}
@@ -211,12 +213,14 @@ function focusShelf(i, open = true) {
 let pullTab = "tutto", pulled = null;
 function pullOut(x) {
   const a = typeof x === "number" ? cur[x] : x; if (!a) return;
-  pulled = a; pullTab = "tutto";
+  const keepTab = pulled && !$("#pull").hidden ? pullTab : "tutto";
+  pulled = a; pullTab = keepTab;
   const tags = [a.year, ...a.genres.split(", "), ...a.styles.split(", ").slice(0, 2)].filter(Boolean);
   $("#pull").innerHTML = `<div class="pcard" style="${col(a)}">
     <button class="x pclose" id="pX" aria-label="Chiudi">✕</button>
     <div class="pleft">${rec(a).replace('class="rec"', 'class="rec precord"')}<small class="pnum">N° ${num(a.n)}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p><div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
       <div class="pact"><button class="btn" id="pA4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Stampa pagina A4</button>${window.CAT?.tools?.(a) || ""}</div></div>
+    <div class="pnav"><button class="nav" id="pPrev" aria-label="Disco precedente">‹</button><span id="pPos"></span><button class="nav" id="pNext" aria-label="Disco successivo">›</button></div>
     <div class="pright">
       <div class="ptabs" role="tablist">${[["tutto","Tutto"],["brani","Brani"],["edizione","Edizione"],["storia","Storia"]].map(([k,l]) => `<button role="tab" data-t="${k}">${l}</button>`).join("")}</div>
       <div class="pbody" id="pbody"></div>
@@ -225,7 +229,19 @@ function pullOut(x) {
   document.body.classList.add("noscroll");
   if (location.hash.slice(1) !== a.id) history.replaceState(null, "", "#" + a.id);
   pullTabs();
-  $("#pX").focus({ preventScroll: true });
+  const list = cur.includes(a) ? cur : D, i = list.indexOf(a);
+  $("#pPos").textContent = `${i + 1} di ${list.length}`;
+  $("#pPrev").disabled = i <= 0; $("#pNext").disabled = i >= list.length - 1;
+  // lo scaffale e lo sfoglia seguono il disco aperto
+  if (list === cur) { if (view === "shelf") { SH.ft = i; SH.At = 0; kick(); } if (view === "flow") goFlow(i, false); }
+  if (!pullOut.keepFocus) $("#pX").focus({ preventScroll: true });
+}
+function pullStep(d) {
+  if (!pulled) return;
+  const list = cur.includes(pulled) ? cur : D, i = list.indexOf(pulled) + d;
+  if (i < 0 || i >= list.length) return;
+  pullOut.keepFocus = true; pullOut(list[i]); pullOut.keepFocus = false;
+  $("#pull .pcard").scrollTop = 0;
 }
 function pullTabs() {
   const a = pulled; if (!a) return;
@@ -247,9 +263,25 @@ function closePull() {
 $("#pull").addEventListener("click", e => {
   const t = e.target.closest(".ptabs button"); if (t) { pullTab = t.dataset.t; pullTabs(); return; }
   if (e.target.closest("#pA4")) { printPages([pulled]); return; }
+  if (e.target.closest("#pPrev")) return pullStep(-1);
+  if (e.target.closest("#pNext")) return pullStep(1);
   if (e.target.closest("#pX") || e.target === $("#pull")) closePull();
 });
-addEventListener("keydown", e => { if (e.key === "Escape" && !$("#pull").hidden && !$("#mdl")) closePull(); });
+// scorrimento col dito tra un disco e l'altro
+{
+  let sx = 0, sy = 0, st = 0;
+  $("#pull").addEventListener("touchstart", e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); }, { passive: true });
+  $("#pull").addEventListener("touchend", e => {
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Date.now() - st < 600 && Math.abs(dx) > 70 && Math.abs(dy) < 45 && !e.target.closest(".ptabs")) pullStep(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
+addEventListener("keydown", e => {
+  if ($("#pull").hidden || $("#mdl")) return;
+  if (e.key === "Escape") closePull();
+  if (e.key === "ArrowLeft") { e.preventDefault(); pullStep(-1); }
+  if (e.key === "ArrowRight") { e.preventDefault(); pullStep(1); }
+});
 
 function setView(v) {
   view = v; S.view = v;
@@ -408,7 +440,7 @@ $("#track").onkeydown = e => {
   if (e.key === "ArrowRight") { e.preventDefault(); $("#next").click(); }
   if (e.key === "Enter" && cur[flowIdx]) location.hash = cur[flowIdx].id;
 };
-addEventListener("keydown", e => { if (view === "flow" && !$("#flow").hidden && document.activeElement.tagName !== "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); (e.key === "ArrowLeft" ? $("#prev") : $("#next")).click(); } });
+addEventListener("keydown", e => { if (view === "flow" && $("#pull").hidden && !$("#flow").hidden && document.activeElement.tagName !== "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); (e.key === "ArrowLeft" ? $("#prev") : $("#next")).click(); } });
 addEventListener("resize", () => { if (view === "flow") { goFlow(flowIdx, false); shape(); } });
 $("#vShelf").onclick = () => setView("shelf");
 $("#sprev").onclick = () => focusShelf(Math.round(SH.ft) - 1);
@@ -424,6 +456,60 @@ function setData(arr) {
   if (location.hash.length > 1 && !$("#pull").hidden) pullOut(D.find(x => x.id === decodeURIComponent(location.hash.slice(1))));
 }
 window.CAT = Object.assign(window.CAT || {}, { D, ORIG, setData, list, show, close: () => !$("#pull").hidden && closePull(), esc, img, rec, col, num, mmss, tot, $, get view() { return view; }, rerenderShelf: () => view === "shelf" && drawShelf() });
+
+// ---- modalità vetrina: i dischi scorrono da soli ----
+let K = null;
+async function startKiosk() {
+  if (!D.length || K) return;
+  if (!$("#panel").hidden) $("#closeP").click();
+  if (!$("#pull").hidden) closePull();
+  document.body.classList.add("kiosk");
+  K = { sp: +S.kspeed || 1, raf: 0, int: 0, wake: null, last: performance.now(), y: scrollY };
+  try { K.wake = await navigator.wakeLock?.request("screen"); } catch {}
+  try { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); } catch {}
+  $("#khint").hidden = false; setTimeout(() => $("#khint") && ($("#khint").hidden = true), 3500);
+  setTimeout(() => {
+    if (!K) return;
+    if (view === "shelf") { measure(); SH.ft = Math.round(SH.ft) || 0; tickShelf(); K.int = setInterval(tickShelf, 2600 / K.sp); }
+    else if (view === "flow") { K.int = setInterval(() => goFlow(flowIdx >= cur.length - 1 ? 0 : flowIdx + 1, flowIdx < cur.length - 1), 4000 / K.sp); }
+    else { scrollTo(0, $("#grid").offsetTop - 10); K.y = scrollY; K.last = performance.now(); K.raf = requestAnimationFrame(scrollStep); }
+  }, 400);
+  setTimeout(() => { addEventListener("pointerdown", stopKiosk, { capture: true, once: true }); addEventListener("keydown", stopKiosk, { capture: true, once: true }); }, 300);
+}
+function tickShelf() {
+  const n = cur.length; if (!n) return;
+  const i = Math.round(SH.ft) + 1 >= n ? 0 : Math.round(SH.ft) + 1;
+  SH.ft = i; SH.At = 1;
+  SH.s = Math.max(0, Math.min(SH.max, SH.pad + (i + .5) * SH.d - SH.W / 2));
+  if (i === 0) SH.f = 0;
+  SH.x = closedX(i + .5);
+  kick();
+}
+function scrollStep(t) {
+  if (!K) return;
+  const dt = Math.min(100, t - K.last); K.last = t;
+  K.y += dt * 0.028 * K.sp;
+  const max = document.documentElement.scrollHeight - innerHeight;
+  if (K.y >= max - 1) { K.y = $("#grid").offsetTop - 10; }
+  scrollTo(0, K.y);
+  K.raf = requestAnimationFrame(scrollStep);
+}
+function stopKiosk(e) {
+  if (!K) return;
+  e?.preventDefault?.(); e?.stopPropagation?.();
+  cancelAnimationFrame(K.raf); clearInterval(K.int);
+  try { K.wake?.release(); } catch {}
+  try { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {}
+  K = null; document.body.classList.remove("kiosk"); $("#khint").hidden = true;
+  if (view === "shelf") { SH.At = 0; measure(); kick(); }
+  // il tocco che chiude la vetrina non deve aprire un disco
+  const block = ev => { ev.stopPropagation(); ev.preventDefault(); };
+  addEventListener("click", block, { capture: true, once: true });
+  setTimeout(() => removeEventListener("click", block, { capture: true }), 500);
+}
+$("#kioskGo").onclick = startKiosk;
+$("#vKiosk").onclick = startKiosk;
+document.addEventListener("visibilitychange", async () => { if (K && document.visibilityState === "visible") { try { K.wake = await navigator.wakeLock?.request("screen"); } catch {} } });
 
 applyS();
 list();

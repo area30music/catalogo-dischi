@@ -8,7 +8,6 @@ Il catalogo della mia collezione di dischi: un sito da sfogliare, installabile c
 - "Stampa catalogo" crea il catalogo completo: copertina, indice e tutte le pagine.
 - Sul telefono: "Aggiungi a Home" dal browser per usarlo come app, anche offline.
 
-## Aggiornare i dischi
-1. Esporta il CSV da Music Buddy.
-2. `python3 strumenti/build_data.py MusicBuddy.csv data.js strumenti/anecdoti.json`
-3. Gli aneddoti stanno in `strumenti/anecdoti.json` (chiave: `Artista | Titolo`).
+## Account e dischi
+I dischi stanno nel database su Cloudflare (cartella `worker/`). Ognuno crea il suo account dal sito e vede solo la sua collezione; l'amministratore (il primo account) vede tutte le collezioni.
+Dischi nuovi: dal sito con "Aggiungi" (codice a barre, ricerca, oppure importando il CSV di Music Buddy).

@@ -23,7 +23,7 @@ async function api(path, opt = {}) {
   });
   let data = {};
   try { data = await r.json(); } catch {}
-  if (r.status === 401 && token && path !== "/api/login") { token = null; me = null; ls.set("sessione", null); ls.set("utente", null); drawAccount(); }
+  if (r.status === 401 && token && path !== "/api/login") { token = null; me = null; ls.set("sessione", null); ls.set("utente", null); guestMode(true); drawAccount(); drawAddButton(); }
   if (!r.ok) throw new Error(data.error || "Errore di collegamento (" + r.status + ").");
   return data;
 }
@@ -56,22 +56,27 @@ const ask = (msg, yes = "Conferma", danger) => new Promise(res => {
 const busy = (btn, on) => { if (!btn) return; btn.disabled = on; btn.classList.toggle("wait", on); };
 
 // ---------- caricamento dei dischi ----------
+function guestMode(on) {
+  document.body.classList.toggle("guest", on);
+  $("#welcome").hidden = !on;
+  if (on) { C.owner = null; C.close(); C.setData([]); }
+}
 async function loadCollection(username) {
-  const key = "cache_" + (username || "_");
+  if (!me) return guestMode(true);
+  guestMode(false);
+  username = username || me.username;
   try {
-    const r = await api("/api/albums" + (username ? "?u=" + encodeURIComponent(username) : ""));
-    if (!r.user) return;
-    C.owner = { ...r.user, mine: me?.username === r.user.username };
+    const r = await api("/api/albums" + (username !== me.username ? "?u=" + encodeURIComponent(username) : ""));
+    C.owner = { ...r.user, mine: me.username === r.user.username };
     ls.set("collezione", r.user.username); ls.set("nome_" + r.user.username, r.user.name);
     const fresh = JSON.stringify(r.albums.map(a => [a.id, a.updated])), prev = JSON.stringify((ls.get("cache_" + r.user.username) || []).map(a => [a.id, a.updated]));
-    if (r.albums.length && fresh === prev && C.D.length === r.albums.length) { /* niente di nuovo: non ridisegno */ }
-    else if (r.albums.length) { C.setData(r.albums); ls.set("cache_" + r.user.username, r.albums); }
-    else if (C.owner.mine) C.setData(JSON.parse(JSON.stringify(C.ORIG)));
-    else C.setData([]);
+    if (!(fresh === prev && C.D.length === r.albums.length && C.D.length)) C.setData(r.albums);
+    ls.set("cache_" + r.user.username, r.albums);
     online = true;
   } catch (e) {
-    const cached = ls.get(key);
-    if (cached?.length) { C.setData(cached); }
+    if (!me) return guestMode(true);
+    const cached = ls.get("cache_" + username);
+    if (cached) { C.owner = { username, name: ls.get("nome_" + username) || username, mine: username === me.username }; C.setData(cached); }
   }
   drawAccount(); drawAddButton();
 }
@@ -84,29 +89,27 @@ function drawAccount() {
     $("#panel .phead").after(sec);
   }
   if (!API) { sec.innerHTML = ""; return; }
-  const coll = users.length > 1 ? `<h3>Collezione</h3><div class="opts wrap" id="collOpts">${users.map(u => `<button data-u="${esc(u.username)}" aria-pressed="${C.owner?.username === u.username}">${esc(u.name)} <small>${u.count}</small></button>`).join("")}</div>` : "";
   if (!me) {
     sec.innerHTML = `<h3>Account</h3>
-      <p class="pnote">${status.needsSetup ? "Il catalogo è nuovo: crea il tuo account per iniziare." : "Accedi per aggiungere e modificare i tuoi dischi."}</p>
-      <button class="btn" data-act="${status.needsSetup ? "setup" : "login"}">${status.needsSetup ? "Crea il tuo account" : "Accedi"}</button>
-      ${coll ? `<div style="margin-top:16px">${coll}</div>` : ""}`;
-  } else {
-    const empty = C.owner?.mine && !(users.find(u => u.username === me.username)?.count);
-    sec.innerHTML = `<h3>Account</h3>
-      <p class="pnote">Sei entrato come <b>${esc(me.name)}</b>${me.admin ? " · amministratore" : ""}</p>
-      ${empty ? `<div class="callout"><b>La tua collezione online è vuota.</b> Vuoi caricarci i ${C.ORIG.length} dischi del catalogo attuale, con aneddoti e tutto?<button class="btn" data-act="seed">Carica i ${C.ORIG.length} dischi</button></div>` : ""}
-      <div class="alist">
-        <button data-act="add">＋ Aggiungi un disco</button>
-        <button data-act="covers">Trova le copertine mancanti</button>
-        <button data-act="import">Importa il CSV di Music Buddy</button>
-        ${me.admin ? `<button data-act="users">Profili e utenti</button>` : ""}
-        <button data-act="password">Cambia password</button>
-        <button data-act="logout">Esci</button>
-      </div>
-      ${coll ? `<div style="margin-top:16px">${coll}</div>` : ""}`;
+      <p class="pnote">Accedi o crea un account per avere il tuo catalogo dischi personale.</p>
+      <div class="mact"><button class="btn" data-act="login">Accedi</button><button class="btn ghost" data-act="register">Crea un account</button></div>`;
+    return;
   }
+  const coll = me.admin && users.length > 1 ? `<h3>Collezioni (solo tu le vedi tutte)</h3><div class="opts wrap" id="collOpts">${users.map(u => `<button data-u="${esc(u.username)}" aria-pressed="${C.owner?.username === u.username}">${esc(u.name)} <small>${u.count}</small></button>`).join("")}</div>` : "";
+  sec.innerHTML = `<h3>Account</h3>
+    <p class="pnote">Sei entrato come <b>${esc(me.name)}</b>${me.admin ? " · amministratore" : ""}${C.owner && !C.owner.mine ? ` · stai guardando la collezione di <b>${esc(C.owner.name)}</b>` : ""}</p>
+    <div class="alist">
+      ${canEdit() ? `<button data-act="add">＋ Aggiungi un disco</button>
+      <button data-act="covers">Trova le copertine mancanti</button>
+      <button data-act="import">Importa il CSV di Music Buddy</button>` : `<button data-u-back="1">Torna alla mia collezione</button>`}
+      ${me.admin ? `<button data-act="users">Profili e utenti</button>` : ""}
+      <button data-act="password">Cambia password</button>
+      <button data-act="logout">Esci</button>
+    </div>
+    ${coll ? `<div style="margin-top:16px">${coll}</div>` : ""}`;
   const co = $("#collOpts");
   if (co) co.onclick = e => { const b = e.target.closest("[data-u]"); if (b) loadCollection(b.dataset.u); };
+  const back = sec.querySelector("[data-u-back]"); if (back) back.onclick = () => loadCollection(me.username);
 }
 function drawAddButton() {
   let b = $("#addBtn");
@@ -119,7 +122,7 @@ C.tools = a => canEdit() ? `<button class="btn ghost" data-act="edit" data-id="$
 // ---------- accesso ----------
 function loginForm(setup) {
   const m = modal(`<h2>${setup ? "Crea il tuo account" : "Accedi"}</h2>
-    ${setup ? `<p class="pnote">Sarai l'amministratore: dopo potrai creare il profilo per il tuo socio.</p>` : ""}
+    ${setup ? `<p class="pnote">Avrai un catalogo tutto tuo: i tuoi dischi li vedi solo tu.</p>` : `<p class="pnote">Non hai ancora un account? <button type="button" class="linkbtn" data-act="register">Crealo qui</button></p>`}
     <form id="lf" class="form">
       ${setup ? `<label>Il tuo nome<input name="name" autocomplete="name" required placeholder="Gabriele"></label>` : ""}
       <label>Nome utente<input name="username" autocomplete="username" autocapitalize="none" required placeholder="gabriele"></label>
@@ -132,20 +135,22 @@ function loginForm(setup) {
     const f = Object.fromEntries(new FormData(e.target)), btn = e.submitter;
     busy(btn, true);
     try {
-      const r = await api(setup ? "/api/setup" : "/api/login", { method: "POST", body: f });
+      const r = await api(setup ? "/api/register" : "/api/login", { method: "POST", body: f });
       token = r.token; me = r.user; ls.set("sessione", token); ls.set("utente", me);
       status.needsSetup = false;
       closeModal(); toast("Ciao " + me.name + "!");
-      users = await api("/api/users").catch(() => users);
+      users = await api("/api/users").catch(() => []);
       await loadCollection(me.username);
+      if (!C.D.length) setTimeout(() => toast("Il tuo catalogo è pronto: aggiungi il primo disco o importa il CSV di Music Buddy."), 1200);
     } catch (err) { $("#lerr").textContent = err.message; busy(btn, false); }
   };
 }
 async function logout() {
   try { await api("/api/logout", { method: "POST" }); } catch {}
-  token = null; me = null; ls.set("sessione", null); ls.set("utente", null);
-  drawAccount(); drawAddButton(); C.list(); toast("Sei uscito.");
-  if (location.hash.length > 1) C.show(decodeURIComponent(location.hash.slice(1)));
+  if (me) { ls.set("cache_" + me.username, null); for (const u of users) ls.set("cache_" + u.username, null); }
+  token = null; me = null; users = []; ls.set("sessione", null); ls.set("utente", null); ls.set("collezione", null);
+  $("#panel").hidden || $("#closeP").click();
+  guestMode(true); drawAccount(); drawAddButton(); toast("Sei uscito.");
 }
 
 // ---------- brani: da testo a lati e viceversa ----------
@@ -423,17 +428,6 @@ async function findCovers() {
   };
 }
 
-// ---------- caricare il catalogo attuale nel database ----------
-async function seed() {
-  if (!await ask(`Carico i ${C.ORIG.length} dischi del catalogo nella tua collezione online?`, "Carica")) return;
-  toast("Carico i dischi…");
-  try {
-    const r = await api("/api/import", { method: "POST", body: { albums: C.ORIG } });
-    users = await api("/api/users"); await loadCollection(me.username);
-    toast(`Fatto: ${r.added} dischi caricati.`);
-  } catch (err) { toast(err.message, 1); }
-}
-
 // ---------- importazione CSV di Music Buddy ----------
 function parseCSV(text) {
   const rows = []; let row = [], cell = "", q = false;
@@ -546,11 +540,10 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-act]"); if (!b) return;
   const act = b.dataset.act;
   if (act === "login") loginForm(false);
-  else if (act === "setup") loginForm(true);
+  else if (act === "register" || act === "setup") loginForm(true);
   else if (act === "logout") logout();
   else if (act === "add") { $("#panel").hidden || $("#closeP").click(); editor(null); }
   else if (act === "edit") { const a = C.D.find(x => x.id === b.dataset.id); if (a) editor(a); }
-  else if (act === "seed") seed();
   else if (act === "import") importForm();
   else if (act === "covers") { $("#panel").hidden || $("#closeP").click(); findCovers(); }
   else if (act === "users") usersForm();
@@ -562,24 +555,24 @@ let lastRefresh = 0;
 C.refresh = () => { if (!API || !C.owner || $("#mdl") || Date.now() - lastRefresh < 20000) return; lastRefresh = Date.now(); loadCollection(C.owner.username); };
 
 // ---------- avvio ----------
-// mostro subito l'ultima copia salvata, così la pagina non "salta" quando arrivano i dati dal server
+// mostro subito l'ultima copia salvata (solo se hai fatto l'accesso), così la pagina non "salta"
 {
-  const last = ls.get("collezione"), cached = last && ls.get("cache_" + last);
-  if (API && cached?.length) {
-    C.owner = { username: last, name: ls.get("nome_" + last) || last, mine: me?.username === last };
-    C.setData(cached);
-  }
+  if (API && token && me) {
+    const last = ls.get("collezione") || me.username, cached = ls.get("cache_" + last);
+    guestMode(false);
+    if (cached) { C.owner = { username: last, name: ls.get("nome_" + last) || last, mine: me.username === last }; C.setData(cached); }
+  } else if (API) guestMode(true);
   drawAddButton();
 }
 (async () => {
   drawAccount();
   if (!API) return;
+  if (!token) return guestMode(true);
   try {
-    [status, users] = await Promise.all([api("/api/status"), api("/api/users")]);
-    if (token) { try { me = (await api("/api/me")).user; ls.set("utente", me); } catch { me = null; } }
-  } catch { /* senza internet: si usa la copia salvata */ }
-  const want = ls.get("collezione") || me?.username || users[0]?.username;
-  if (users.length || ls.get("cache_" + want)) await loadCollection(want);
-  drawAccount(); drawAddButton();
+    me = (await api("/api/me")).user; ls.set("utente", me);
+    users = await api("/api/users").catch(() => []);
+  } catch (e) { if (!me) return; /* senza internet: uso la copia salvata */ }
+  if (!me) return guestMode(true);
+  await loadCollection(me.admin ? (ls.get("collezione") || me.username) : me.username);
 })();
 }
