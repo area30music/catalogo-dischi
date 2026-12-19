@@ -195,7 +195,7 @@ function editor(a) {
       <div class="efields">${F.map(([k, l, t, req, ph]) => `<label class="${k === "artist" || k === "title" ? "wide" : ""}">${l}${req ? " *" : ""}<input name="${k}" type="${t}" value="${esc(a[k] ?? "")}" ${req ? "required" : ""} ${ph ? `placeholder="${esc(ph)}"` : ""}></label>`).join("")}</div>
       <label class="full">Brani <small>Un brano per riga. Scrivi "Lato A:" su una riga per cominciare un lato. La durata tra parentesi, per esempio (3:45).</small>
         <textarea name="tracks" rows="12" spellcheck="false">${esc(groupsToText(a.groups))}</textarea></label>
-      <label class="full">Aneddoto<textarea name="anecdote" rows="3">${esc(a.anecdote)}</textarea></label>
+      <label class="full"><span class="lrow">Aneddoto <button type="button" class="mini ghost" id="eane">Scrivilo in automatico</button></span><textarea name="anecdote" rows="3">${esc(a.anecdote)}</textarea><small id="eanes"></small></label>
       <label class="full">Musicisti <small>separati da virgola</small><textarea name="credits" rows="2">${esc((a.credits || []).join(", "))}</textarea></label>
       <label class="full">Note personali<textarea name="notes" rows="2" placeholder="Dove l'hai comprato, condizioni, firme…">${esc(a.notes)}</textarea></label>
       <p class="ferr full" id="eerr"></p>
@@ -237,6 +237,7 @@ function editor(a) {
             if (d.groups?.length && (isNew || !f.tracks.value.trim())) f.tracks.value = groupsToText(d.groups);
             setCover(res[+b.dataset.cov2].url);
             toast("Dati compilati: controlla i lati e i brani.");
+            autoAnecdote(false);
           } catch (err) { toast(err.message, 1); }
           busy(b, false);
         }
@@ -244,12 +245,26 @@ function editor(a) {
     } catch (err) { box.innerHTML = `<p class="ferr">${esc(err.message)}</p>`; }
   };
   $("#eqb").onclick = search;
+  // aneddoto automatico (da Wikipedia, riassunto dall'IA): da controllare prima di salvare
+  const autoAnecdote = async (force) => {
+    if (!force && f.anecdote.value.trim()) return;
+    if (!f.artist.value.trim() || !f.title.value.trim()) { if (force) toast("Prima scrivi artista e titolo.", 1); return; }
+    const b = $("#eane"); busy(b, true); $("#eanes").textContent = "Cerco un aneddoto su Wikipedia…";
+    try {
+      const r = await api(`/api/anecdote?artist=${encodeURIComponent(f.artist.value)}&title=${encodeURIComponent(f.title.value)}&year=${encodeURIComponent(f.year.value)}`);
+      if (r.anecdote) { f.anecdote.value = r.anecdote; $("#eanes").innerHTML = `Scritto in automatico da <a href="${esc(r.source)}" target="_blank" rel="noopener">Wikipedia</a>: controllalo prima di salvare.`; }
+      else $("#eanes").textContent = r.note || "Nessun aneddoto trovato.";
+    } catch (err) { $("#eanes").textContent = err.message; }
+    busy(b, false);
+  };
+  $("#eane").onclick = () => autoAnecdote(true);
   // codice a barre: compilo tutto, tu controlli e confermi
   const fillFrom = d => {
     for (const k of ["artist", "title", "year", "country", "label", "catno", "barcode", "media", "format", "discs", "genres"]) if (d[k]) f[k].value = d[k];
     if (d.groups?.length) f.tracks.value = groupsToText(d.groups);
     if (d.cover) setCover(d.cover);
     $("#eq").value = [d.artist, d.title].filter(Boolean).join(" ");
+    autoAnecdote(false);
   };
   const byCode = async code => {
     code = String(code || "").replace(/\D/g, ""); if (!code) return;

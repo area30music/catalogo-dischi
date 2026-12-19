@@ -382,3 +382,5 @@ body.noscroll{overflow:hidden}
 .scanbox{width:min(520px,100%);display:grid;gap:14px;justify-items:center;color:#fff;text-align:center}
 #qrr{width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:240px}
 #qrr video{width:100%!important;height:auto!important;display:block}
+.lrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#eanes{font-weight:400;color:var(--mut)}#eanes a{color:var(--acc)}

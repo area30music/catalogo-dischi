@@ -159,6 +159,36 @@ async function byBarcode(code, debug) {
   throw new Error("Non ho trovato questo codice a barre. Prova a cercare per artista e titolo.");
 }
 
+// aneddoto: cerco l'album su Wikipedia e chiedo all'IA di Cloudflare di riassumere un fatto curioso,
+// usando SOLO il testo di Wikipedia (così non si inventa niente)
+const WUA = { headers: { "User-Agent": "CatalogoDischi/1.0 ( https://github.com/area30music/catalogo-dischi )" } };
+const nrm = s => (s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\(.*?\)/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+async function wikiText(lang, artist, title) {
+  const api = `https://${lang}.wikipedia.org/w/api.php?format=json&formatversion=2`;
+  const s = await fetch(`${api}&action=query&list=search&srlimit=5&srsearch=${encodeURIComponent(`${title} ${artist} album`)}`, WUA).then(r => r.json());
+  const t = nrm(title), a = nrm(artist).split(" ")[0];
+  const hit = (s?.query?.search || []).find(x => nrm(x.title).includes(t) || (t.includes(nrm(x.title).split(" ")[0]) && nrm(x.snippet).includes(a)));
+  if (!hit) return null;
+  const p = await fetch(`${api}&action=query&prop=extracts&explaintext=1&exchars=7000&titles=${encodeURIComponent(hit.title)}`, WUA).then(r => r.json());
+  const text = p?.query?.pages?.[0]?.extract || "";
+  if (!nrm(text).includes(a)) return null;
+  return { text, url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/ /g, "_"))}` };
+}
+async function anecdote(env, artist, title, year) {
+  if (!artist || !title) throw new Error("Servono artista e titolo.");
+  let w = await wikiText("it", artist, title).catch(() => null);
+  if (!w || w.text.length < 400) w = (await wikiText("en", artist, title).catch(() => null)) || w;
+  if (!w) return { anecdote: "", note: "Non ho trovato questo album su Wikipedia." };
+  if (!env.AI) return { anecdote: "", note: "IA non disponibile.", source: w.url };
+  const prompt = `Questo è il testo di Wikipedia sull'album "${title}" di ${artist}${year ? ` (${year})` : ""}:\n\n${w.text.slice(0, 6000)}\n\n` +
+    `Scrivi in italiano UN aneddoto curioso su questo album, per una scheda da collezionista: massimo 2 frasi e 45 parole, tono semplice e sobrio, senza introduzioni e senza virgolette. ` +
+    `Usa SOLO fatti presenti nel testo qui sopra (registrazione, copertina, titolo, successo, brani famosi, record). Non inventare nulla. Se il testo non contiene niente di interessante rispondi solo: NESSUNO`;
+  const r = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "user", content: prompt }], max_tokens: 160, temperature: 0.2 });
+  let out = (r?.response || "").trim().replace(/^["“]|["”]$/g, "");
+  if (!out || /^NESSUNO/i.test(out)) return { anecdote: "", note: "Wikipedia non riporta curiosità su questo album.", source: w.url };
+  return { anecdote: out, source: w.url };
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -208,6 +238,10 @@ export default {
       // ricerca copertine e dati (libera: è solo una ricerca su Deezer e iTunes)
       if (p === "/api/covers" && req.method === "GET") return json(await searchCovers(url.searchParams.get("q") || "", url.searchParams.has("debug")));
       if (p === "/api/lookup" && req.method === "GET") return json(await lookupAlbum(url.searchParams.get("id") || ""));
+      if (p === "/api/anecdote" && req.method === "GET") {
+        const q = url.searchParams;
+        return json(await anecdote(env, q.get("artist") || "", q.get("title") || "", q.get("year") || ""));
+      }
       if (p === "/api/barcode" && req.method === "GET") { try { return json(await byBarcode(url.searchParams.get("code"), url.searchParams.has("debug"))); } catch (e) { return err(e.message, 404); } }
 
       // da qui in poi serve il login

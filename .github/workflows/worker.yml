@@ -44,6 +44,8 @@ jobs:
           echo "Prova ricerca copertine:"
           curl -s "$URL/api/covers?q=michael%20jackson%20thriller&debug=1"; echo
           curl -s "$URL/api/covers?q=michael%20jackson%20thriller" | head -c 300; echo
+          echo "Prova aneddoto:"
+          curl -s "$URL/api/anecdote?artist=Lucio%20Battisti&title=Anima%20latina&year=1974"; echo
           echo "Prova codice a barre:"
           curl -s "$URL/api/barcode?code=0602567131977" | head -c 900; echo
           curl -s "$URL/api/barcode?code=0075992375719" | head -c 600; echo
