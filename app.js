@@ -37,11 +37,14 @@ $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return
 
 let cur = D, view = "grid";
 // impostazioni salvate nel browser
-const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true };
+const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: true };
 let S = { ...DEF };
 try { Object.assign(S, JSON.parse(localStorage.getItem("impostazioni") || "{}")); } catch {}
 try { const v = localStorage.getItem("vista"); if (v && !localStorage.getItem("impostazioni")) S.view = v; } catch {}
 view = S.view;
+// su iPad e tablet si apre direttamente lo scaffale
+const isTablet = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) >= 700 || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+if (S.tab && isTablet) view = "shelf";
 function applyS() {
   document.documentElement.dataset.theme = S.theme;
   document.documentElement.style.setProperty("--acc", S.acc);
@@ -49,7 +52,7 @@ function applyS() {
   document.body.dataset.labels = S.labels;
   document.body.dataset.vinyl = S.vinyl ? "on" : "off";
   document.querySelectorAll(".panel [data-k]").forEach(g => g.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(S[g.dataset.k]) === b.dataset.v)));
-  $("#optVinyl").checked = S.vinyl; $("#optSpot").checked = S.spot; $("#optAnim").checked = S.anim;
+  $("#optTab").checked = S.tab; $("#optVinyl").checked = S.vinyl; $("#optSpot").checked = S.spot; $("#optAnim").checked = S.anim;
   $("#spot").hidden = !S.spot;
   $(".hero-in").style.gridTemplateColumns = S.spot ? "" : "1fr";
   try { localStorage.setItem("impostazioni", JSON.stringify(S)); } catch {}
@@ -94,14 +97,156 @@ function setNow(i) {
   $("#now").innerHTML = `<small>${i + 1} di ${cur.length}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}${a.year ? " · " + esc(a.year) : ""}</p>`;
   $("#scrub").value = i;
 }
+// ---- vista "Scaffale": lo scaffale dei vinili ----
+// I dischi stanno in piedi mostrando il dorso; dove passa il dito si aprono e mostrano la copertina.
+const SH = { items: [], f: 0, ft: 0, A: 0, At: 0, s: 0, x: 0, d: 14, C: 300, pad: 24, run: 0, edge: 0, closeT: 0 };
+function drawShelf() {
+  const row = $("#row");
+  row.innerHTML = cur.map((a, i) => `<div class="sp" data-i="${i}" style="${col(a)};${a.cover ? `--img:url('${esc(a.cover).replace(/'/g, "%27")}')` : ""}"><div class="sb"><span>${esc(a.artist)}<i>&nbsp;·&nbsp;${esc(a.title)}</i></span></div><div class="cv">${img(a)}</div></div>`).join("");
+  SH.items = [...row.children];
+  SH.f = SH.ft = Math.min(SH.ft, Math.max(0, cur.length - 1));
+  measure(); kick();
+  setNowShelf(Math.round(SH.ft));
+}
+function measure() {
+  const sh = $("#shelf"), W = sh.clientWidth, n = cur.length || 1;
+  SH.C = $("#row").clientHeight;
+  SH.d = Math.max(10, Math.min(20, (W - 48) / n));
+  sh.style.setProperty("--d", SH.d + "px");
+  const T = n * SH.d;
+  SH.pad = T < W - 48 ? (W - T) / 2 : 24;
+  SH.max = Math.max(0, T + 48 - W);
+  SH.s = Math.max(0, Math.min(SH.max, SH.s));
+  SH.W = W;
+}
+const closedX = f => SH.pad + f * SH.d - SH.s;
+function frame() {
+  SH.run = 0;
+  // scorrimento automatico quando il dito è vicino ai bordi
+  if (SH.edge) { SH.s = Math.max(0, Math.min(SH.max, SH.s + SH.edge)); SH.ft = Math.max(0, Math.min(cur.length - 1, (SH.x - SH.pad + SH.s) / SH.d - .5)); }
+  SH.f += (SH.ft - SH.f) * .22; SH.A += (SH.At - SH.A) * .16;
+  const n = SH.items.length, C = SH.C, d = SH.d;
+  const o = [], w = [], X = [];
+  let acc = 0;
+  for (let i = 0; i < n; i++) {
+    const k = SH.A * Math.exp(-(((i - SH.f) / 1.7) ** 2));
+    o[i] = k;
+    const ang = 89 - 52 * k;
+    w[i] = d + C * Math.cos(ang * Math.PI / 180) * .92;
+    X[i] = acc; acc += w[i];
+  }
+  // il disco sotto il dito resta sotto il dito, gli altri si spostano ai lati
+  const fi = Math.max(0, Math.min(n - 1, Math.floor(SH.f + .5))), fr = (SH.f + .5) - fi;
+  const off = n ? closedX(SH.f + .5) - (X[fi] + fr * w[fi]) : 0;
+  for (let i = 0; i < n; i++) {
+    const el = SH.items[i], left = X[i] + off;
+    if (left > SH.W + 20 || left + w[i] + C < -20) { if (el.style.visibility !== "hidden") el.style.visibility = "hidden"; continue; }
+    el.style.visibility = "";
+    el.style.transform = `translate3d(${left.toFixed(1)}px,0,0)`;
+    el.style.zIndex = String(1000 - Math.round(Math.abs(i - SH.f) * 4));
+    el.lastChild.style.transform = `perspective(${C * 3}px) rotateY(${(89 - 52 * o[i]).toFixed(2)}deg)`;
+    el.classList.toggle("f", SH.A > .3 && i === Math.round(SH.f));
+  }
+  if (SH.A > .3) setNowShelf(Math.round(SH.f));
+  if (Math.abs(SH.ft - SH.f) > .002 || Math.abs(SH.At - SH.A) > .002 || SH.edge) kick();
+}
+function kick() { if (!SH.run) SH.run = requestAnimationFrame(frame); }
+let nowI = -1;
+function setNowShelf(i) {
+  if (i === nowI && $("#snow").innerHTML) return;
+  nowI = i; const a = cur[i];
+  $("#snow").innerHTML = a ? `<small>${i + 1} di ${cur.length}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}${a.year ? " · " + esc(a.year) : ""}</p>` : "<p>Nessun disco trovato.</p>";
+}
+function focusShelf(i, open = true) {
+  i = Math.max(0, Math.min(cur.length - 1, i));
+  SH.ft = i; SH.At = open ? 1 : 0;
+  const cx = closedX(i + .5);
+  if (cx < SH.W * .3 || cx > SH.W * .7) SH.s = Math.max(0, Math.min(SH.max, SH.pad + (i + .5) * SH.d - SH.W / 2));
+  SH.x = closedX(i + .5);
+  clearTimeout(SH.closeT);
+  kick();
+}
+{
+  const sh = $("#shelf");
+  let down = null;
+  const at = e => { const r = sh.getBoundingClientRect(); SH.x = e.clientX - r.left; SH.ft = Math.max(0, Math.min(cur.length - 1, (SH.x - SH.pad + SH.s) / SH.d - .5)); };
+  sh.addEventListener("pointermove", e => {
+    if (e.pointerType === "mouse" || down) { at(e); SH.At = 1; clearTimeout(SH.closeT); }
+    if (down) {
+      const r = sh.getBoundingClientRect(), x = e.clientX - r.left, z = r.width * .12;
+      SH.edge = x < z ? -Math.min(14, (z - x) / 3) : x > r.width - z ? Math.min(14, (x - (r.width - z)) / 3) : 0;
+      if (Math.abs(e.clientX - down.x) > 8) down.moved = true;
+    }
+    kick();
+  });
+  sh.addEventListener("pointerdown", e => { down = { x: e.clientX, t: Date.now(), moved: false }; if (e.pointerType !== "mouse") sh.setPointerCapture(e.pointerId); at(e); SH.At = 1; clearTimeout(SH.closeT); kick(); });
+  const up = e => {
+    if (!down) return;
+    const tap = !down.moved && Date.now() - down.t < 400;
+    down = null; SH.edge = 0;
+    if (tap) pullOut(Math.round(SH.ft));
+    if (e.pointerType !== "mouse") SH.closeT = setTimeout(() => { SH.At = 0; kick(); }, 1600);
+    kick();
+  };
+  sh.addEventListener("pointerup", up);
+  sh.addEventListener("pointercancel", e => { down = null; SH.edge = 0; SH.At = 0; kick(); });
+  sh.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { SH.At = 0; kick(); } });
+  sh.addEventListener("wheel", e => { const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0; if (!dx) return; e.preventDefault(); SH.s = Math.max(0, Math.min(SH.max, SH.s + dx)); SH.ft = Math.max(0, Math.min(cur.length - 1, (SH.x - SH.pad + SH.s) / SH.d - .5)); kick(); }, { passive: false });
+  sh.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); focusShelf(Math.round(SH.ft) + (e.key === "ArrowLeft" ? -1 : 1)); }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pullOut(Math.round(SH.ft)); }
+  });
+  sh.addEventListener("blur", () => { SH.At = 0; kick(); });
+  addEventListener("resize", () => { if (view === "shelf") { measure(); kick(); } });
+}
+
+// ---- disco estratto dallo scaffale ----
+let pullTab = "brani", pulled = null;
+function pullOut(i) {
+  const a = cur[i]; if (!a) return;
+  pulled = a; pullTab = a.groups.length ? "brani" : "edizione";
+  const fmt = [a.media, a.format, +a.discs > 1 ? a.discs + " dischi" : ""].filter(Boolean).join(" · ");
+  const tags = [a.year, ...a.genres.split(", "), ...a.styles.split(", ").slice(0, 2)].filter(Boolean);
+  $("#pull").innerHTML = `<div class="pcard" style="${col(a)}">
+    <div class="pleft">${rec(a).replace('class="rec"', 'class="rec precord"')}<h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p><div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div></div>
+    <div class="pright">
+      <div class="ptabs" role="tablist">${[["brani","Brani"],["edizione","Edizione"],["storia","Storia"]].map(([k,l]) => `<button role="tab" data-t="${k}">${l}</button>`).join("")}</div>
+      <div class="pbody" id="pbody"></div>
+      <div class="pact"><button class="btn" id="pA4">Apri la pagina A4</button><button class="btn ghost" id="pBack">Rimetti a posto</button></div>
+    </div></div>`;
+  $("#pull").hidden = false;
+  pullTabs();
+  $("#pBack").focus();
+}
+function pullTabs() {
+  const a = pulled; if (!a) return;
+  $("#pull").querySelectorAll(".ptabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.t === pullTab));
+  const fmt = [a.media, a.format, +a.discs > 1 ? a.discs + " dischi" : ""].filter(Boolean).join(" · ");
+  const total = a.groups.reduce((m, g) => m + tot(g.tracks), 0);
+  $("#pbody").innerHTML =
+    pullTab === "brani" ? (a.groups.map(g => `<div class="sd">${g.side ? `<h4>${esc(g.side)}${tot(g.tracks) ? " · " + mmss(tot(g.tracks)) : ""}</h4>` : ""}${g.tracks.map(t => `<div class="t"><i>${esc(t[0])}</i><span>${esc(t[1])}</span><em>${mmss(t[2])}</em></div>`).join("")}</div>`).join("") || "<p>Scaletta non disponibile.</p>")
+    : pullTab === "edizione" ? `<dl>${[["Etichetta", a.label], ["Catalogo", a.catno], ["Anno", a.year], ["Paese", a.country], ["Formato", fmt], ["Durata", mmss(total)], ["Barcode", a.barcode], ["Discogs", a.discogs], ["N° in collezione", num(a.n)]].filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`
+    : (a.anecdote ? `<blockquote>${esc(a.anecdote)}</blockquote>` : "<p>Nessun aneddoto ancora per questo disco.</p>") + (a.credits.length ? `<p style="color:var(--mut);font-size:14px;margin-top:18px">Musicisti: ${esc(a.credits.slice(0, 30).join(", "))}</p>` : "");
+}
+function closePull() { $("#pull").hidden = true; pulled = null; if (view === "shelf") $("#shelf").focus({ preventScroll: true }); }
+$("#pull").addEventListener("click", e => {
+  const t = e.target.closest(".ptabs button"); if (t) { pullTab = t.dataset.t; pullTabs(); return; }
+  if (e.target.id === "pA4") { const id = pulled.id; closePull(); location.hash = id; return; }
+  if (e.target.id === "pBack" || e.target === $("#pull")) closePull();
+});
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("#pull").hidden) closePull(); });
+
 function setView(v) {
   view = v; S.view = v;
-  $("#vGrid").setAttribute("aria-pressed", v !== "flow");
+  $("#vGrid").setAttribute("aria-pressed", v === "grid" || v === "list");
   $("#vFlow").setAttribute("aria-pressed", v === "flow");
-  $("#grid").hidden = v === "flow";
+  $("#vShelf").setAttribute("aria-pressed", v === "shelf");
+  $("#grid").hidden = v === "flow" || v === "shelf";
   $("#grid").classList.toggle("list", v === "list");
   $("#flow").hidden = v !== "flow";
+  $("#shelfv").hidden = v !== "shelf";
   if (v === "flow") drawFlow();
+  if (v === "shelf") requestAnimationFrame(drawShelf);
   applyS();
 }
 
@@ -155,7 +300,7 @@ function page(a) {
 function show(id) {
   const a = D.find(x => x.id === id);
   if (!a) return home();
-  for (const s of ["#hero","#viewbar","#count","#grid","#flow"]) $(s).hidden = true;
+  for (const s of ["#hero","#viewbar","#count","#grid","#flow","#shelfv"]) $(s).hidden = true;
   const d = $("#detail"); d.hidden = false;
   d.innerHTML = `<div class="dhead" style="${col(a)}"><div class="dhead-in">${rec(a)}<div class="meta"><small>N° ${num(a.n)}${a.year?" · "+esc(a.year):""}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p>
     <div class="tools"><button class="btn ghost" id="back">← Tutti i dischi</button><button class="btn" id="printOne">Stampa o salva in PDF</button></div></div></div></div>
@@ -224,11 +369,13 @@ $("#panel").addEventListener("click", e => {
   if (k === "view") { if (!location.hash.slice(1)) setView(b.dataset.v); else S.view = b.dataset.v; applyS(); return; }
   S[k] = b.dataset.v; applyS();
   if (k === "size" && view === "flow") drawFlow();
+  if (view === "shelf") { measure(); kick(); }
 });
 $("#optVinyl").onchange = e => { S.vinyl = e.target.checked; applyS(); };
 $("#optSpot").onchange = e => { S.spot = e.target.checked; applyS(); };
 $("#optAnim").onchange = e => { S.anim = e.target.checked; applyS(); list(); };
 $("#resetP").onclick = () => { S = { ...DEF }; applyS(); setView(S.view); list(); };
+$("#vFlow").onclick = () => setView("flow");
 $("#vFlow").onclick = () => setView("flow");
 $("#track").addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(shape); }, { passive: true });
 $("#track").onclick = e => { const c = e.target.closest(".fl"); if (!c) return; const i = +c.dataset.i; if (i === flowIdx) location.hash = c.dataset.id; else goFlow(i); };
@@ -242,6 +389,10 @@ $("#track").onkeydown = e => {
 };
 addEventListener("keydown", e => { if (view === "flow" && !$("#flow").hidden && document.activeElement.tagName !== "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); (e.key === "ArrowLeft" ? $("#prev") : $("#next")).click(); } });
 addEventListener("resize", () => { if (view === "flow") { goFlow(flowIdx, false); shape(); } });
+$("#vShelf").onclick = () => setView("shelf");
+$("#sprev").onclick = () => focusShelf(Math.round(SH.ft) - 1);
+$("#snext").onclick = () => focusShelf(Math.round(SH.ft) + 1);
+$("#optTab").onchange = e => { S.tab = e.target.checked; applyS(); };
 applyS();
 list();
 setView(view);

@@ -1,5 +1,5 @@
 // Tiene il catalogo e le copertine nel telefono, così funziona anche senza internet.
-const V = "catalogo-v5";
+const V = "catalogo-v6";
 const SHELL = ["./", "index.html", "style.css", "app.js", "data.js", "manifest.webmanifest", "icon.svg", "icon-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
