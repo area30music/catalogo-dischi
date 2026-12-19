@@ -47,4 +47,3 @@ jobs:
           echo "Prova codice a barre:"
           curl -s "$URL/api/barcode?code=0602567131977" | head -c 900; echo
           curl -s "$URL/api/barcode?code=0075992375719" | head -c 600; echo
-          curl -s "$URL/api/barcode?code=0602567131977&debug=1"; echo

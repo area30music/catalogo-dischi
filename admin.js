@@ -254,7 +254,7 @@ function editor(a) {
   const byCode = async code => {
     code = String(code || "").replace(/\D/g, ""); if (!code) return;
     toast("Cerco il disco " + code + "…");
-    try { const d = await api("/api/barcode?code=" + code); fillFrom(d); toast(`Trovato su ${d.source}: controlla i dati e premi Aggiungi.`); f.querySelector("[name=artist]").scrollIntoView({ behavior: "smooth", block: "center" }); }
+    try { const d = await mbBarcode(code).catch(() => null) || await api("/api/barcode?code=" + code); fillFrom(d); toast(`Trovato su ${d.source}: controlla i dati e premi Aggiungi.`); f.querySelector("[name=artist]").scrollIntoView({ behavior: "smooth", block: "center" }); }
     catch (err) { toast(err.message, 1); if (f.barcode) f.barcode.value = code; }
   };
   if (isNew) {
@@ -286,6 +286,37 @@ function editor(a) {
     } catch (err) { $("#eerr").textContent = err.message; busy(btn, false); }
   };
 }
+// ricerca del codice a barre su MusicBrainz direttamente dal tuo dispositivo (ha i lati A/B e il n° di catalogo)
+const mediaIt = f => /vinyl|12"|7"|10"/i.test(f || "") ? "Vinile" : /cd/i.test(f || "") ? "CD" : /cassette/i.test(f || "") ? "Cassetta" : /dvd/i.test(f || "") ? "DVD" : f || "";
+async function mbBarcode(code) {
+  const MB = "https://musicbrainz.org/ws/2/release";
+  const s = await (await fetch(`${MB}/?query=barcode:${code}&fmt=json&limit=5`)).json();
+  const rels = s.releases || []; if (!rels.length) return null;
+  const rel = rels.find(r => (r.media || []).some(m => /vinyl/i.test(m.format || ""))) || rels[0];
+  const r = await (await fetch(`${MB}/${rel.id}?inc=artist-credits+labels+recordings+release-groups+genres&fmt=json`)).json();
+  const media = r.media || [], groups = [];
+  media.forEach((m, mi) => {
+    for (const t of m.tracks || []) {
+      const num = String(t.number || t.position || "");
+      const letter = /^[A-Za-z]/.test(num);
+      const side = letter ? "Lato " + num[0].toUpperCase() : media.length > 1 ? `${mediaIt(m.format) || "Disco"} ${mi + 1}` : "";
+      if (!groups.length || groups[groups.length - 1].side !== side) groups.push({ side, tracks: [] });
+      groups[groups.length - 1].tracks.push([letter ? num.slice(1) || "1" : num, t.title || "", Math.round((t.length || 0) / 1000)]);
+    }
+  });
+  const li = (r["label-info"] || [])[0] || {};
+  const artist = (r["artist-credit"] || []).map(a => a.name + (a.joinphrase || "")).join("").trim();
+  const genres = [...(r.genres || []), ...(r["release-group"]?.genres || [])].sort((a, b) => b.count - a.count).map(g => g.name.replace(/\b\w/g, c => c.toUpperCase()));
+  let cover = r["cover-art-archive"]?.front ? `https://coverartarchive.org/release/${r.id}/front-1200` : "";
+  if (!cover) { const c = await api("/api/covers?q=" + encodeURIComponent(artist + " " + r.title)).catch(() => []); cover = c[0]?.url || ""; }
+  return {
+    source: "MusicBrainz", artist, title: r.title || "", year: (r.date || "").slice(0, 4), country: r.country || "",
+    label: li.label?.name || "", catno: li["catalog-number"] || "", barcode: r.barcode || code,
+    media: mediaIt(media[0]?.format), format: r["release-group"]?.["primary-type"] === "Album" ? "LP, Album" : (r["release-group"]?.["primary-type"] || ""),
+    discs: String(media.length || ""), genres: [...new Set(genres)].slice(0, 3).join(", "), cover, groups,
+  };
+}
+
 // lettore di codici a barre con la fotocamera (libreria caricata solo quando serve)
 let qrLib = null;
 const loadLib = () => qrLib || (qrLib = new Promise((res, rej) => {
