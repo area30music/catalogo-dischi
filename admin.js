@@ -280,7 +280,7 @@ function editor(a) {
   $("#eq").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); search(); } };
   if (!isNew) m.querySelector("#edel").onclick = async () => {
     if (!await ask(`Eliminare "${a.title}" dalla collezione?`, "Elimina", 1)) return;
-    try { await api("/api/albums/" + encodeURIComponent(a.id), { method: "DELETE" }); commit(C.D.filter(x => x.id !== a.id)); location.hash = ""; toast("Disco eliminato."); }
+    try { await api("/api/albums/" + encodeURIComponent(a.id), { method: "DELETE" }); commit(C.D.filter(x => x.id !== a.id)); closeModal(); C.close(); toast("Disco eliminato."); }
     catch (err) { toast(err.message, 1); }
   };
   f.onsubmit = async e => {
@@ -297,7 +297,7 @@ function editor(a) {
       const saved = isNew ? await api("/api/albums", { method: "POST", body: out }) : await api("/api/albums/" + encodeURIComponent(a.id), { method: "PUT", body: out });
       commit(isNew ? [...C.D, saved] : C.D.map(x => x.id === a.id ? saved : x));
       closeModal(); toast(isNew ? "Disco aggiunto!" : "Modifiche salvate.");
-      location.hash = saved.id;
+      C.show(saved.id);
     } catch (err) { $("#eerr").textContent = err.message; busy(btn, false); }
   };
 }
@@ -549,7 +549,7 @@ document.addEventListener("click", e => {
   else if (act === "setup") loginForm(true);
   else if (act === "logout") logout();
   else if (act === "add") { $("#panel").hidden || $("#closeP").click(); editor(null); }
-  else if (act === "edit") { const a = C.D.find(x => x.id === b.dataset.id); if (a) { $("#pull").hidden = true; editor(a); } }
+  else if (act === "edit") { const a = C.D.find(x => x.id === b.dataset.id); if (a) editor(a); }
   else if (act === "seed") seed();
   else if (act === "import") importForm();
   else if (act === "covers") { $("#panel").hidden || $("#closeP").click(); findCovers(); }

@@ -207,41 +207,49 @@ function focusShelf(i, open = true) {
   addEventListener("resize", () => { if (view === "shelf") { measure(); kick(); } });
 }
 
-// ---- disco estratto dallo scaffale ----
-let pullTab = "brani", pulled = null;
-function pullOut(i) {
-  const a = cur[i]; if (!a) return;
-  pulled = a; pullTab = a.groups.length ? "brani" : "edizione";
-  const fmt = [a.media, a.format, +a.discs > 1 ? a.discs + " dischi" : ""].filter(Boolean).join(" · ");
+// ---- scheda del disco: si apre da tutte le viste ----
+let pullTab = "tutto", pulled = null;
+function pullOut(x) {
+  const a = typeof x === "number" ? cur[x] : x; if (!a) return;
+  pulled = a; pullTab = "tutto";
   const tags = [a.year, ...a.genres.split(", "), ...a.styles.split(", ").slice(0, 2)].filter(Boolean);
   $("#pull").innerHTML = `<div class="pcard" style="${col(a)}">
-    <div class="pleft">${rec(a).replace('class="rec"', 'class="rec precord"')}<h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p><div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div></div>
+    <button class="x pclose" id="pX" aria-label="Chiudi">✕</button>
+    <div class="pleft">${rec(a).replace('class="rec"', 'class="rec precord"')}<small class="pnum">N° ${num(a.n)}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p><div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
+      <div class="pact"><button class="btn" id="pA4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Stampa pagina A4</button>${window.CAT?.tools?.(a) || ""}</div></div>
     <div class="pright">
-      <div class="ptabs" role="tablist">${[["brani","Brani"],["edizione","Edizione"],["storia","Storia"]].map(([k,l]) => `<button role="tab" data-t="${k}">${l}</button>`).join("")}</div>
+      <div class="ptabs" role="tablist">${[["tutto","Tutto"],["brani","Brani"],["edizione","Edizione"],["storia","Storia"]].map(([k,l]) => `<button role="tab" data-t="${k}">${l}</button>`).join("")}</div>
       <div class="pbody" id="pbody"></div>
-      <div class="pact"><button class="btn" id="pA4">Apri la pagina A4</button><button class="btn ghost" id="pBack">Rimetti a posto</button>${window.CAT?.tools?.(a) || ""}</div>
     </div></div>`;
   $("#pull").hidden = false;
+  document.body.classList.add("noscroll");
+  if (location.hash.slice(1) !== a.id) history.replaceState(null, "", "#" + a.id);
   pullTabs();
-  $("#pBack").focus();
+  $("#pX").focus({ preventScroll: true });
 }
 function pullTabs() {
   const a = pulled; if (!a) return;
   $("#pull").querySelectorAll(".ptabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.t === pullTab));
   const fmt = [a.media, a.format, +a.discs > 1 ? a.discs + " dischi" : ""].filter(Boolean).join(" · ");
   const total = a.groups.reduce((m, g) => m + tot(g.tracks), 0);
-  $("#pbody").innerHTML =
-    pullTab === "brani" ? (a.groups.map(g => `<div class="sd">${g.side ? `<h4>${esc(g.side)}${tot(g.tracks) ? " · " + mmss(tot(g.tracks)) : ""}</h4>` : ""}${g.tracks.map(t => `<div class="t"><i>${esc(t[0])}</i><span>${esc(t[1])}</span><em>${mmss(t[2])}</em></div>`).join("")}</div>`).join("") || "<p>Scaletta non disponibile.</p>")
-    : pullTab === "edizione" ? `<dl>${[["Etichetta", a.label], ["Catalogo", a.catno], ["Anno", a.year], ["Paese", a.country], ["Formato", fmt], ["Durata", mmss(total)], ["Barcode", a.barcode], ["Discogs", a.discogs], ["N° in collezione", num(a.n)]].filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`
-    : (a.anecdote ? `<blockquote>${esc(a.anecdote)}</blockquote>` : "<p>Nessun aneddoto ancora per questo disco.</p>") + (a.credits.length ? `<p style="color:var(--mut);font-size:14px;margin-top:18px">Musicisti: ${esc(a.credits.slice(0, 30).join(", "))}</p>` : "");
+  const brani = a.groups.map(g => `<div class="sd">${g.side ? `<h4>${esc(g.side)}${tot(g.tracks) ? `<span>${mmss(tot(g.tracks))}</span>` : ""}</h4>` : ""}${g.tracks.map(t => `<div class="t"><i>${esc(t[0])}</i><span>${esc(t[1])}</span><em>${mmss(t[2])}</em></div>`).join("")}</div>`).join("") || "<p class='pmut'>Scaletta non disponibile.</p>";
+  const ediz = `<dl>${[["Etichetta", a.label], ["Catalogo", a.catno], ["Anno", a.year], ["Paese", a.country], ["Formato", fmt], ["Durata", mmss(total)], ["Barcode", a.barcode], ["Aggiunto il", a.added ? new Date(a.added).toLocaleDateString("it-IT") : ""], ["N° in collezione", num(a.n)]].filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>${a.notes ? `<p class="pnotes"><b>Note</b> ${esc(a.notes)}</p>` : ""}`;
+  const storia = (a.anecdote ? `<blockquote>${esc(a.anecdote)}</blockquote>` : "<p class='pmut'>Nessun aneddoto ancora per questo disco.</p>") + (a.credits.length ? `<p class="pmut pcred"><b>Musicisti</b> ${esc(a.credits.slice(0, 30).join(", "))}</p>` : "");
+  $("#pbody").innerHTML = pullTab === "brani" ? brani : pullTab === "edizione" ? ediz : pullTab === "storia" ? storia
+    : `${a.anecdote ? `<section class="psec"><h3>Lo sapevi?</h3><blockquote>${esc(a.anecdote)}</blockquote></section>` : ""}<section class="psec"><h3>Brani</h3>${brani}</section><section class="psec"><h3>Edizione</h3>${ediz}</section>${a.credits.length ? `<section class="psec"><h3>Musicisti</h3><p class="pmut">${esc(a.credits.slice(0, 30).join(", "))}</p></section>` : ""}`;
+  $("#pbody").scrollTop = 0;
 }
-function closePull() { $("#pull").hidden = true; pulled = null; if (view === "shelf") $("#shelf").focus({ preventScroll: true }); }
+function closePull() {
+  $("#pull").hidden = true; pulled = null; document.body.classList.remove("noscroll");
+  if (location.hash.length > 1) history.replaceState(null, "", location.pathname + location.search);
+  if (view === "shelf") $("#shelf").focus({ preventScroll: true });
+}
 $("#pull").addEventListener("click", e => {
   const t = e.target.closest(".ptabs button"); if (t) { pullTab = t.dataset.t; pullTabs(); return; }
-  if (e.target.id === "pA4") { const id = pulled.id; closePull(); location.hash = id; return; }
-  if (e.target.id === "pBack" || e.target === $("#pull")) closePull();
+  if (e.target.closest("#pA4")) { printPages([pulled]); return; }
+  if (e.target.closest("#pX") || e.target === $("#pull")) closePull();
 });
-addEventListener("keydown", e => { if (e.key === "Escape" && !$("#pull").hidden) closePull(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("#pull").hidden && !$("#mdl")) closePull(); });
 
 function setView(v) {
   view = v; S.view = v;
@@ -310,16 +318,7 @@ function page(a) {
 function show(id) {
   const a = D.find(x => x.id === id);
   if (!a) return home();
-  for (const s of ["#hero","#viewbar","#count","#grid","#flow","#shelfv"]) $(s).hidden = true;
-  const d = $("#detail"); d.hidden = false;
-  d.innerHTML = `<div class="dhead" style="${col(a)}"><div class="dhead-in">${rec(a)}<div class="meta"><small>N° ${num(a.n)}${a.year?" · "+esc(a.year):""}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p>
-    <div class="tools"><button class="btn ghost" id="back">← Tutti i dischi</button><button class="btn" id="printOne">Stampa o salva in PDF</button>${window.CAT?.tools?.(a) || ""}</div></div></div></div>
-    <div class="sheetwrap"><p class="lbl">Anteprima della pagina A4</p>${page(a)}</div>`;
-  $("#back").onclick = () => { location.hash = ""; };
-  $("#printOne").onclick = () => printPages([a]);
-  fit(d.querySelector(".sheetwrap .page"));
-  scaleSheet();
-  scrollTo(0,0);
+  pullOut(a);
 }
 // la pagina A4 si rimpicciolisce per stare nello schermo (telefono, iPad in verticale)
 function scaleSheet() {
@@ -330,7 +329,7 @@ function scaleSheet() {
   else pg.style.marginLeft = "";
 }
 addEventListener("resize", () => { if (!$("#detail").hidden) scaleSheet(); });
-function home() { $("#detail").hidden = true; for (const s of ["#hero","#viewbar","#count"]) $(s).hidden = false; setView(view); }
+function home() { if (!$("#pull").hidden) closePull(); }
 
 // se una pagina non ci sta, la stringe finché entra
 function fit(pg) {
@@ -377,6 +376,7 @@ $("#grid").onclick = e => { const c = e.target.closest(".card"); if (c) location
 $("#home").onclick = () => { location.hash = ""; };
 $("#printAll").onclick = () => printPages(D, true);
 addEventListener("hashchange", () => location.hash.length > 1 ? show(decodeURIComponent(location.hash.slice(1))) : home());
+$("#printFilt").onclick = () => { if (!cur.length) return; printPages(cur, cur.length === D.length); };
 $("#vGrid").onclick = () => setView("grid");
 $("#vList").onclick = () => setView("list");
 // pannello impostazioni
@@ -421,9 +421,9 @@ function setData(arr) {
   arr.forEach((a, i) => { a.n = i + 1; a.groups ||= []; a.credits ||= []; for (const k of ["genres","styles","year","media","format","discs","label","catno","barcode","country","cover","anecdote","added","discogs"]) a[k] ??= ""; D.push(a); });
   if (genre && !D.some(a => a.genres.includes(genre))) genre = "";
   refreshMeta(); drawChips(); list();
-  if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1)));
+  if (location.hash.length > 1 && !$("#pull").hidden) pullOut(D.find(x => x.id === decodeURIComponent(location.hash.slice(1))));
 }
-window.CAT = Object.assign(window.CAT || {}, { D, ORIG, setData, list, show, esc, img, rec, col, num, mmss, tot, $, get view() { return view; }, rerenderShelf: () => view === "shelf" && drawShelf() });
+window.CAT = Object.assign(window.CAT || {}, { D, ORIG, setData, list, show, close: () => !$("#pull").hidden && closePull(), esc, img, rec, col, num, mmss, tot, $, get view() { return view; }, rerenderShelf: () => view === "shelf" && drawShelf() });
 
 applyS();
 list();

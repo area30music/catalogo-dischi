@@ -384,3 +384,44 @@ body.noscroll{overflow:hidden}
 #qrr video{width:100%!important;height:auto!important;display:block}
 .lrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
 #eanes{font-weight:400;color:var(--mut)}#eanes a{color:var(--acc)}
+
+/* scheda del disco (tutte le viste) */
+.pcard{position:relative}
+.pclose{position:absolute;top:14px;right:14px;z-index:3;background:var(--bg2)}
+.pnum{display:block;margin-top:18px;color:var(--gold);font-weight:700;font-size:13px}
+.pleft h2{margin-top:4px}
+.pleft .pact{margin-top:18px}
+.pright{padding-top:4px}
+.ptabs{margin-right:56px}
+.pbody{max-height:min(64vh,620px)}
+.psec{margin-bottom:22px}
+.psec h3{margin:0 0 8px;font-size:12px;font-weight:800;color:var(--gold);letter-spacing:.02em}
+.pbody .sd h4{display:flex;justify-content:space-between;color:var(--ink);font-size:14px}
+.pbody .sd h4 span{color:var(--mut);font-weight:400;font-variant-numeric:tabular-nums}
+.pmut{color:var(--mut);font-size:14px}.pcred{margin-top:16px}
+.pnotes{margin-top:14px;font-size:15px}.pnotes b{color:var(--mut);font-weight:600;margin-right:6px}
+@media (max-width:760px){
+  .pull{padding:0;place-items:stretch}
+  .pcard{width:100%;max-height:none;height:100%;border-radius:0;border:0;padding:18px 18px 40px;display:block;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .pleft{display:grid;grid-template-columns:112px minmax(0,1fr);gap:0 16px;align-items:start;padding-right:48px}
+  .pleft .precord{width:112px;grid-row:span 4}
+  .pnum{margin-top:2px}.pleft h2{font-size:22px;margin:2px 0}.pleft p{font-size:15px}
+  .tags{margin-top:8px}
+  .pleft .pact{grid-column:1/-1;margin-top:16px}
+  .pleft .pact .btn{flex:1;justify-content:center}
+  .pright{margin-top:18px}
+  .ptabs{margin-right:0;position:sticky;top:-18px;z-index:2;align-self:stretch;display:flex}
+  .ptabs button{flex:1;padding:8px 6px}
+  .pbody{max-height:none;overflow:visible}
+  .pbody .t{font-size:15px}
+  .pclose{position:fixed;top:12px;right:12px}
+}
+@media (max-height:520px) and (orientation:landscape){
+  .pull{padding:0;place-items:stretch}
+  .pcard{height:100%;max-height:none;border-radius:0;grid-template-columns:220px minmax(0,1fr)}
+  .pleft .precord{width:160px}
+  .pbody{max-height:calc(100vh - 90px)}
+}
+.pleft,.pright{min-width:0}
+@media (max-width:760px){.pleft .precord .disc{display:none}.ptabs{margin-right:52px}}
+@media (max-height:520px) and (orientation:landscape){.pcard{width:100%;max-width:100vw;padding:16px 20px}.pleft .precord .disc{display:none}.pclose{position:fixed;top:10px;right:12px}.ptabs{margin-right:56px}}
