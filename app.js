@@ -51,7 +51,7 @@ $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return
 
 let cur = D, view = "grid";
 // impostazioni salvate nel browser
-const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: true, start: "last", kspeed: "1" };
+const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: true, start: "last", kspeed: "1", lite: false };
 let S = { ...DEF };
 try { Object.assign(S, JSON.parse(localStorage.getItem("impostazioni") || "{}")); } catch {}
 try { const v = localStorage.getItem("vista"); if (v && !localStorage.getItem("impostazioni")) S.view = v; } catch {}
@@ -65,6 +65,8 @@ function applyS() {
   document.body.dataset.size = S.size;
   document.body.dataset.labels = S.labels;
   document.body.dataset.vinyl = S.vinyl ? "on" : "off";
+  document.body.classList.toggle("lite", !!S.lite);
+  const ol = $("#optLite"); if (ol) ol.checked = !!S.lite;
   document.querySelectorAll(".panel [data-k]").forEach(g => g.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(S[g.dataset.k]) === b.dataset.v)));
   $("#optTab").checked = S.tab; $("#optVinyl").checked = S.vinyl; $("#optSpot").checked = S.spot; $("#optAnim").checked = S.anim;
   $("#spot").hidden = !S.spot;
@@ -125,7 +127,7 @@ function drawShelf() {
 function measure() {
   const sh = $("#shelf"), W = sh.clientWidth || document.documentElement.clientWidth || innerWidth, n = cur.length || 1;
   SH.C = $("#row").clientHeight || Math.min(360, Math.max(170, innerHeight * .44));
-  SH.d = Math.max(10, Math.min(20, (W - 48) / n));
+  SH.d = Math.max(innerWidth < 600 ? 9 : 7, Math.min(20, (W - 48) / n));
   sh.style.setProperty("--d", SH.d + "px");
   const T = n * SH.d;
   SH.pad = T < W - 48 ? (W - T) / 2 : 24;
@@ -153,14 +155,25 @@ function frame() {
   // il disco sotto il dito resta sotto il dito, gli altri si spostano ai lati
   const fi = Math.max(0, Math.min(n - 1, Math.floor(SH.f + .5))), fr = (SH.f + .5) - fi;
   const off = n ? closedX(SH.f + .5) - (X[fi] + fr * w[fi]) : 0;
+  const fr0 = Math.round(SH.f);
   for (let i = 0; i < n; i++) {
     const el = SH.items[i], left = X[i] + off;
-    if (left > SH.W + 20 || left + w[i] + C < -20) { if (el.style.visibility !== "hidden") el.style.visibility = "hidden"; continue; }
-    el.style.visibility = "";
-    el.style.transform = `translate3d(${left.toFixed(1)}px,0,0)`;
-    el.style.zIndex = String(1000 - Math.round(Math.abs(i - SH.f) * 4));
-    el.lastChild.style.transform = `perspective(${C * 3}px) rotateY(${(89 - 52 * o[i]).toFixed(2)}deg)`;
-    el.classList.toggle("f", SH.A > .3 && i === Math.round(SH.f));
+    // fuori dallo schermo: nascosto e non ridisegnato
+    if (left > SH.W + 20 || left + w[i] + C < -20) { if (el._v !== 0) { el.style.visibility = "hidden"; el._v = 0; } continue; }
+    if (el._v !== 1) { el.style.visibility = ""; el._v = 1; }
+    const L = Math.round(left * 2) / 2;
+    if (el._x !== L) { el.style.transform = `translate3d(${L}px,0,0)`; el._x = L; }
+    const open = o[i] > .004;
+    // le copertine dei dischi chiusi non si disegnano proprio: è questo che rende fluido lo scaffale sugli iPad meno recenti
+    if (open !== el._o) { el.lastChild.style.display = open ? "" : "none"; el.classList.toggle("op", open); el._o = open; }
+    if (open) {
+      const ang = Math.round((89 - 52 * o[i]) * 4) / 4;
+      if (el._a !== ang) { el.lastChild.style.transform = `perspective(${C * 3}px) rotateY(${ang}deg)`; el._a = ang; }
+      const z = String(1000 - Math.round(Math.abs(i - SH.f) * 4));
+      if (el._z !== z) { el.style.zIndex = z; el._z = z; }
+    } else if (el._z !== "1") { el.style.zIndex = "1"; el._z = "1"; }
+    const foc = SH.A > .3 && i === fr0;
+    if (foc !== el._f) { el.classList.toggle("f", foc); el._f = foc; }
   }
   if (SH.A > .3) setNowShelf(Math.round(SH.f));
   if (Math.abs(SH.ft - SH.f) > .002 || Math.abs(SH.At - SH.A) > .002 || SH.edge) kick();
@@ -188,7 +201,7 @@ function focusShelf(i, open = true) {
   sh.addEventListener("pointermove", e => {
     if (e.pointerType === "mouse" || down) { at(e); SH.At = 1; clearTimeout(SH.closeT); }
     if (down) {
-      const r = sh.getBoundingClientRect(), x = e.clientX - r.left, z = r.width * .12;
+      const r = sh.getBoundingClientRect(), x = e.clientX - r.left, z = SH.max > 0 ? r.width * .07 : -1;
       SH.edge = x < z ? -Math.min(14, (z - x) / 3) : x > r.width - z ? Math.min(14, (x - (r.width - z)) / 3) : 0;
       if (Math.abs(e.clientX - down.x) > 8) down.moved = true;
     }
@@ -454,6 +467,7 @@ $("#vShelf").onclick = () => setView("shelf");
 $("#sprev").onclick = () => focusShelf(Math.round(SH.ft) - 1);
 $("#snext").onclick = () => focusShelf(Math.round(SH.ft) + 1);
 $("#optTab").onchange = e => { S.tab = e.target.checked; applyS(); };
+$("#optLite").onchange = e => { S.lite = e.target.checked; applyS(); };
 // ---- collegamento con il database (vedi admin.js) ----
 function setData(arr) {
   arr.sort((a, b) => (a.artist||"").localeCompare(b.artist||"", "it", { sensitivity: "base" }) || (a.year||"9999").localeCompare(b.year||"9999") || (a.title||"").localeCompare(b.title||"", "it"));
@@ -487,10 +501,11 @@ function pickRandom() {
   const box = ov.querySelector(".rndrec"), pick = pool[Math.floor(Math.random() * pool.length)];
   let n = 0, delay = 60;
   const step = () => {
+    if (!ov.isConnected) return;
     const a = n >= 14 ? pick : pool[Math.floor(Math.random() * pool.length)];
     box.innerHTML = rec(a); $("#rndT").textContent = a.title; $("#rndA").textContent = a.artist;
     if (n++ < 14) { delay *= 1.17; setTimeout(step, delay); }
-    else { ov.classList.add("done"); setTimeout(() => { ov.remove(); pullOut(pick); }, 1100); }
+    else { ov.classList.add("done"); setTimeout(() => { if (!ov.isConnected) return; ov.remove(); pullOut(pick); }, 1100); }
   };
   step();
   ov.onclick = () => { ov.remove(); };
