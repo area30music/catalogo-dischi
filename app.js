@@ -604,6 +604,14 @@ function stopKiosk(e) {
   setTimeout(() => removeEventListener("click", block, { capture: true }), 500);
 }
 $("#kioskGo").onclick = startKiosk;
+// condivisione del link del sito (sempre l'indirizzo pulito, senza parti in più)
+$("#shareApp").onclick = async () => {
+  const url = "https://area30music.github.io/catalogo-dischi/";
+  const text = "Ti mando il mio Catalogo dischi: crea il tuo account e cataloga i tuoi vinili.";
+  try { if (navigator.share) { await navigator.share({ title: "Catalogo dischi", text, url }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(url); alertBox("Link copiato: " + url); } catch { alertBox(url); }
+};
+function alertBox(msg) { let t = document.getElementById("toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.append(t); } t.textContent = msg; t.className = "on"; clearTimeout(t._h); t._h = setTimeout(() => t.className = "", 4000); }
 // la X di Safari (uscita dallo schermo intero) chiude anche la vetrina
 for (const ev of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(ev, () => {
   if (K && !(document.fullscreenElement || document.webkitFullscreenElement) && K.fs) stopKiosk();
