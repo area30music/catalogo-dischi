@@ -217,7 +217,9 @@ function focusShelf(i, open = true) {
     kick();
   };
   sh.addEventListener("pointerup", up);
-  sh.addEventListener("pointercancel", e => { down = null; SH.edge = 0; SH.At = 0; kick(); });
+  sh.addEventListener("pointercancel", e => { down = null; SH.edge = 0; SH.closeT = setTimeout(() => { SH.At = 0; kick(); }, 1200); kick(); });
+  // su iPhone/iPad il dito sullo scaffale sfoglia i dischi e non fa scorrere la pagina
+  sh.addEventListener("touchmove", e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   sh.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { SH.At = 0; kick(); } });
   sh.addEventListener("wheel", e => { const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0; if (!dx) return; e.preventDefault(); SH.s = Math.max(0, Math.min(SH.max, SH.s + dx)); SH.ft = Math.max(0, Math.min(cur.length - 1, (SH.x - SH.pad + SH.s) / SH.d - .5)); kick(); }, { passive: false });
   sh.addEventListener("keydown", e => {

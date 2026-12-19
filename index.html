@@ -10,11 +10,11 @@
 // se qualcosa va storto lo mostro in basso, così si può fotografare e sistemare
 window.addEventListener("error", function (e) { try { var d = document.getElementById("jserr") || document.body.appendChild(Object.assign(document.createElement("div"), { id: "jserr" })); var line = document.createElement("div"); line.textContent = "Errore: " + (e.message || e) + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""); d.appendChild(line); d.onclick = function () { d.remove(); }; } catch (x) {} });
 </script>
-<script>window.APP_VERSION = 16;</script>
+<script>window.APP_VERSION = 17;</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-512.png">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <header>
@@ -119,8 +119,8 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
 <div class="khint" id="khint" hidden>Tocca lo schermo per uscire dalla vetrina</div>
 <div id="print"></div>
 
-<script src="config.js?v=16"></script>
-<script src="app.js?v=16"></script>
-<script src="admin.js?v=16"></script>
+<script src="config.js?v=17"></script>
+<script src="app.js?v=17"></script>
+<script src="admin.js?v=17"></script>
 </body>
 </html>
