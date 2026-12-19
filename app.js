@@ -36,7 +36,24 @@ drawChips();
 $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return; genre = c.dataset.g; drawChips(); list(); };
 
 let cur = D, view = "grid";
-try { view = localStorage.getItem("vista") || "grid"; } catch {}
+// impostazioni salvate nel browser
+const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true };
+let S = { ...DEF };
+try { Object.assign(S, JSON.parse(localStorage.getItem("impostazioni") || "{}")); } catch {}
+try { const v = localStorage.getItem("vista"); if (v && !localStorage.getItem("impostazioni")) S.view = v; } catch {}
+view = S.view;
+function applyS() {
+  document.documentElement.dataset.theme = S.theme;
+  document.documentElement.style.setProperty("--acc", S.acc);
+  document.body.dataset.size = S.size;
+  document.body.dataset.labels = S.labels;
+  document.body.dataset.vinyl = S.vinyl ? "on" : "off";
+  document.querySelectorAll(".panel [data-k]").forEach(g => g.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(S[g.dataset.k]) === b.dataset.v)));
+  $("#optVinyl").checked = S.vinyl; $("#optSpot").checked = S.spot; $("#optAnim").checked = S.anim;
+  $("#spot").hidden = !S.spot;
+  $(".hero-in").style.gridTemplateColumns = S.spot ? "" : "1fr";
+  try { localStorage.setItem("impostazioni", JSON.stringify(S)); } catch {}
+}
 
 // ---- vista "Sfoglia": copertine in fila con effetto 3D ----
 let flowIdx = 0;
@@ -78,13 +95,14 @@ function setNow(i) {
   $("#scrub").value = i;
 }
 function setView(v) {
-  view = v;
-  try { localStorage.setItem("vista", v); } catch {}
-  $("#vGrid").setAttribute("aria-pressed", v === "grid");
+  view = v; S.view = v;
+  $("#vGrid").setAttribute("aria-pressed", v !== "flow");
   $("#vFlow").setAttribute("aria-pressed", v === "flow");
-  $("#grid").hidden = v !== "grid";
+  $("#grid").hidden = v === "flow";
+  $("#grid").classList.toggle("list", v === "list");
   $("#flow").hidden = v !== "flow";
   if (v === "flow") drawFlow();
+  applyS();
 }
 
 function list() {
@@ -96,8 +114,15 @@ function list() {
   cur = r;
   $("#count").textContent = r.length === D.length ? "" : `${r.length} dischi trovati`;
   if (view === "flow") drawFlow();
-  $("#grid").innerHTML = r.length ? r.map(a => `<button class="card" data-id="${esc(a.id)}">${rec(a)}<h3>${esc(a.title)}</h3><p>${esc(a.artist)}${a.year?" · "+esc(a.year):""}${+a.discs>1?`<span class="badge">${esc(a.discs)} LP</span>`:""}</p></button>`).join("")
+  $("#grid").innerHTML = r.length ? r.map(a => `<button class="card" data-id="${esc(a.id)}">${rec(a)}<div class="ct"><h3>${esc(a.title)}</h3><p>${esc(a.artist)}${a.year?" · "+esc(a.year):""}${+a.discs>1?`<span class="badge">${esc(a.discs)} LP</span>`:""}</p></div><span class="yr">${esc(a.year)}</span></button>`).join("")
     : `<p class="empty">Nessun disco trovato.</p>`;
+  reveal();
+}
+// comparsa delle copertine mentre si scorre
+const io = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -40px 0px" }) : null;
+function reveal() {
+  if (!io || !S.anim || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  [...$("#grid").children].forEach((c, i) => { c.classList.add("reveal"); c.style.transitionDelay = (i % 6) * 40 + "ms"; io.observe(c); });
 }
 
 // una pagina A4
@@ -187,7 +212,23 @@ $("#grid").onclick = e => { const c = e.target.closest(".card"); if (c) location
 $("#home").onclick = () => { location.hash = ""; };
 $("#printAll").onclick = () => printPages(D, true);
 addEventListener("hashchange", () => location.hash.length > 1 ? show(decodeURIComponent(location.hash.slice(1))) : home());
-$("#vGrid").onclick = () => setView("grid");
+$("#vGrid").onclick = () => setView(view === "list" ? "list" : "grid");
+// pannello impostazioni
+const openP = o => { $("#panel").hidden = $("#scrim").hidden = !o; $("#gear").setAttribute("aria-expanded", o); if (o) $("#closeP").focus(); };
+$("#gear").onclick = () => openP(true);
+$("#closeP").onclick = $("#scrim").onclick = () => openP(false);
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("#panel").hidden) openP(false); });
+$("#panel").addEventListener("click", e => {
+  const b = e.target.closest("[data-k] button"); if (!b) return;
+  const k = b.closest("[data-k]").dataset.k;
+  if (k === "view") { if (!location.hash.slice(1)) setView(b.dataset.v); else S.view = b.dataset.v; applyS(); return; }
+  S[k] = b.dataset.v; applyS();
+  if (k === "size" && view === "flow") drawFlow();
+});
+$("#optVinyl").onchange = e => { S.vinyl = e.target.checked; applyS(); };
+$("#optSpot").onchange = e => { S.spot = e.target.checked; applyS(); };
+$("#optAnim").onchange = e => { S.anim = e.target.checked; applyS(); list(); };
+$("#resetP").onclick = () => { S = { ...DEF }; applyS(); setView(S.view); list(); };
 $("#vFlow").onclick = () => setView("flow");
 $("#track").addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(shape); }, { passive: true });
 $("#track").onclick = e => { const c = e.target.closest(".fl"); if (!c) return; const i = +c.dataset.i; if (i === flowIdx) location.hash = c.dataset.id; else goFlow(i); };
@@ -201,6 +242,7 @@ $("#track").onkeydown = e => {
 };
 addEventListener("keydown", e => { if (view === "flow" && !$("#flow").hidden && document.activeElement.tagName !== "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); (e.key === "ArrowLeft" ? $("#prev") : $("#next")).click(); } });
 addEventListener("resize", () => { if (view === "flow") { goFlow(flowIdx, false); shape(); } });
+applyS();
 list();
 setView(view);
 if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1)));
