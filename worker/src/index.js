@@ -89,12 +89,15 @@ async function uniqueId(env, userId, base, keep) {
 }
 
 // ricerca copertine e dati su Deezer e iTunes (gratuiti, senza chiave)
-async function searchCovers(q) {
+async function searchCovers(q, debug) {
   const out = [];
+  const H = { headers: { "User-Agent": "Mozilla/5.0 (CatalogoDischi)", Accept: "application/json" } };
+  const get = async u => { const r = await fetch(u, H); const t = await r.text(); try { return JSON.parse(t); } catch { throw new Error(`${r.status} ${t.slice(0, 80)}`); } };
   const [dz, it] = await Promise.allSettled([
-    fetch(`https://api.deezer.com/search/album?limit=8&q=${encodeURIComponent(q)}`).then(r => r.json()),
-    fetch(`https://itunes.apple.com/search?entity=album&limit=8&country=it&term=${encodeURIComponent(q)}`).then(r => r.json()),
+    get(`https://api.deezer.com/search/album?limit=8&q=${encodeURIComponent(q)}`),
+    get(`https://itunes.apple.com/search?entity=album&limit=8&country=it&term=${encodeURIComponent(q)}`),
   ]);
+  if (debug) return { deezer: dz.status === "fulfilled" ? (dz.value?.data || []).length : String(dz.reason), itunes: it.status === "fulfilled" ? (it.value?.results || []).length : String(it.reason) };
   if (dz.status === "fulfilled") for (const a of dz.value?.data || [])
     if (a.cover_xl) out.push({ src: "Deezer", id: "dz" + a.id, url: a.cover_xl.replace("1000x1000", "1400x1400"), thumb: a.cover_medium, title: a.title, artist: a.artist?.name || "", size: 1000 });
   if (it.status === "fulfilled") for (const a of it.value?.results || [])
@@ -103,7 +106,7 @@ async function searchCovers(q) {
 }
 // dati di un album da Deezer, per compilare velocemente un disco nuovo
 async function lookupAlbum(deezerId) {
-  const a = await fetch(`https://api.deezer.com/album/${encodeURIComponent(deezerId)}`).then(r => r.json());
+  const a = await fetch(`https://api.deezer.com/album/${encodeURIComponent(deezerId)}`, { headers: { "User-Agent": "Mozilla/5.0 (CatalogoDischi)" } }).then(r => r.json());
   if (!a || a.error) throw new Error("Album non trovato.");
   const discs = {};
   for (const t of a.tracks?.data || []) (discs[t.disk_number || 1] ||= []).push(t);
@@ -160,6 +163,10 @@ export default {
         const r = await env.DB.prepare("SELECT id, data, updated FROM albums WHERE user_id = ?").bind(u.id).all();
         return json({ user: { username: u.username, name: u.name }, albums: r.results.map(x => ({ ...JSON.parse(x.data), id: x.id, updated: x.updated })) });
       }
+
+      // ricerca copertine e dati (libera: è solo una ricerca su Deezer e iTunes)
+      if (p === "/api/covers" && req.method === "GET") return json(await searchCovers(url.searchParams.get("q") || "", url.searchParams.has("debug")));
+      if (p === "/api/lookup" && req.method === "GET") return json(await lookupAlbum(url.searchParams.get("id") || ""));
 
       // da qui in poi serve il login
       const me = await currentUser(req, env);
@@ -255,8 +262,6 @@ export default {
         return json({ added, updated, skipped });
       }
 
-      if (p === "/api/covers" && req.method === "GET") return json(await searchCovers(url.searchParams.get("q") || ""));
-      if (p === "/api/lookup" && req.method === "GET") return json(await lookupAlbum(url.searchParams.get("id") || ""));
 
       return err("Non trovato.", 404);
     } catch (e) {

@@ -40,4 +40,7 @@ jobs:
           URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -1)
           echo "Indirizzo del server: $URL"
           sleep 5
-          curl -s "$URL/api/status"
+          curl -s "$URL/api/status"; echo
+          echo "Prova ricerca copertine:"
+          curl -s "$URL/api/covers?q=michael%20jackson%20thriller&debug=1"; echo
+          curl -s "$URL/api/covers?q=michael%20jackson%20thriller" | head -c 400; echo

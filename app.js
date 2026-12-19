@@ -273,7 +273,9 @@ function list() {
 }
 // comparsa delle copertine mentre si scorre
 const io = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -40px 0px" }) : null;
+let revealed = false;
 function reveal() {
+  if (revealed) return; revealed = true;
   if (!io || !S.anim || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   [...$("#grid").children].forEach((c, i) => { c.classList.add("reveal"); c.style.transitionDelay = (i % 6) * 40 + "ms"; io.observe(c); });
 }
@@ -316,8 +318,18 @@ function show(id) {
   $("#back").onclick = () => { location.hash = ""; };
   $("#printOne").onclick = () => printPages([a]);
   fit(d.querySelector(".sheetwrap .page"));
+  scaleSheet();
   scrollTo(0,0);
 }
+// la pagina A4 si rimpicciolisce per stare nello schermo (telefono, iPad in verticale)
+function scaleSheet() {
+  const w = $(".sheetwrap"), pg = w && w.querySelector(".page"); if (!pg) return;
+  pg.style.transform = ""; pg.style.marginBottom = "";
+  const avail = w.clientWidth - 48, s = Math.min(1, avail / pg.offsetWidth);
+  if (s < 1) { pg.style.transform = `scale(${s})`; pg.style.marginLeft = "0"; pg.style.marginBottom = `${-(1 - s) * pg.offsetHeight + 28}px`; }
+  else pg.style.marginLeft = "";
+}
+addEventListener("resize", () => { if (!$("#detail").hidden) scaleSheet(); });
 function home() { $("#detail").hidden = true; for (const s of ["#hero","#viewbar","#count"]) $(s).hidden = false; setView(view); }
 
 // se una pagina non ci sta, la stringe finché entra
@@ -419,5 +431,23 @@ setView(view);
 if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1)));
 
 // web app offline
-if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(()=>{});
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(()=>{});
+}
+// aggiornamento automatico: se è uscita una versione nuova del sito la carico subito
+async function checkVersion() {
+  if (!location.protocol.startsWith("http") || !window.APP_VERSION) return;
+  try {
+    const v = (await (await fetch("version.json?t=" + Date.now(), { cache: "no-store" })).json()).v;
+    if (v && v !== window.APP_VERSION) {
+      const k = "reload_" + v;
+      if (sessionStorage.getItem(k)) return; // evito di ricaricare all'infinito
+      sessionStorage.setItem(k, "1");
+      const u = new URL(location.href); u.searchParams.set("v", v);
+      location.replace(u.toString());
+    }
+  } catch {}
+}
+checkVersion();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { checkVersion(); window.CAT?.refresh?.(); } });
 }

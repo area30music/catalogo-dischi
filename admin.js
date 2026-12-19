@@ -62,8 +62,10 @@ async function loadCollection(username) {
     const r = await api("/api/albums" + (username ? "?u=" + encodeURIComponent(username) : ""));
     if (!r.user) return;
     C.owner = { ...r.user, mine: me?.username === r.user.username };
-    ls.set("collezione", r.user.username);
-    if (r.albums.length) { C.setData(r.albums); ls.set("cache_" + r.user.username, r.albums); }
+    ls.set("collezione", r.user.username); ls.set("nome_" + r.user.username, r.user.name);
+    const fresh = JSON.stringify(r.albums.map(a => [a.id, a.updated])), prev = JSON.stringify((ls.get("cache_" + r.user.username) || []).map(a => [a.id, a.updated]));
+    if (r.albums.length && fresh === prev && C.D.length === r.albums.length) { /* niente di nuovo: non ridisegno */ }
+    else if (r.albums.length) { C.setData(r.albums); ls.set("cache_" + r.user.username, r.albums); }
     else if (C.owner.mine) C.setData(JSON.parse(JSON.stringify(C.ORIG)));
     else C.setData([]);
     online = true;
@@ -459,7 +461,20 @@ document.addEventListener("click", e => {
   else if (act === "password") passwordForm();
 });
 
+// quando torni sull'app riprendo gli ultimi dati dal server
+let lastRefresh = 0;
+C.refresh = () => { if (!API || !C.owner || $("#mdl") || Date.now() - lastRefresh < 20000) return; lastRefresh = Date.now(); loadCollection(C.owner.username); };
+
 // ---------- avvio ----------
+// mostro subito l'ultima copia salvata, così la pagina non "salta" quando arrivano i dati dal server
+{
+  const last = ls.get("collezione"), cached = last && ls.get("cache_" + last);
+  if (API && cached?.length) {
+    C.owner = { username: last, name: ls.get("nome_" + last) || last, mine: me?.username === last };
+    C.setData(cached);
+  }
+  drawAddButton();
+}
 (async () => {
   drawAccount();
   if (!API) return;
