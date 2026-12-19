@@ -596,6 +596,7 @@ function stopKiosk(e) {
   try { K.wake?.release(); } catch {}
   try { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {}
   K = null; document.body.classList.remove("kiosk"); $("#khint").hidden = true;
+  scrollTo(0, 0); // si torna alla pagina principale
   if (view === "shelf") { SH.At = 0; measure(); kick(); }
   // il tocco che chiude la vetrina non deve aprire un disco
   const block = ev => { ev.stopPropagation(); ev.preventDefault(); };
@@ -603,6 +604,11 @@ function stopKiosk(e) {
   setTimeout(() => removeEventListener("click", block, { capture: true }), 500);
 }
 $("#kioskGo").onclick = startKiosk;
+// la X di Safari (uscita dallo schermo intero) chiude anche la vetrina
+for (const ev of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(ev, () => {
+  if (K && !(document.fullscreenElement || document.webkitFullscreenElement) && K.fs) stopKiosk();
+  else if (K && (document.fullscreenElement || document.webkitFullscreenElement)) K.fs = true;
+});
 $("#vKiosk").onclick = startKiosk;
 document.addEventListener("visibilitychange", async () => { if (K && document.visibilityState === "visible") { try { K.wake = await navigator.wakeLock?.request("screen"); } catch {} } });
 
