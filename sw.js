@@ -1,5 +1,5 @@
 // Tiene il catalogo e le copertine nel telefono, così funziona anche senza internet.
-const V = "catalogo-v9";
+const V = "catalogo-v11";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg", "icon-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
@@ -10,8 +10,10 @@ self.addEventListener("fetch", e => {
   // file del sito: prima la rete (per gli aggiornamenti), poi la copia salvata
   if (local) {
     if (new URL(r.url).pathname.endsWith("version.json")) return; // sempre dalla rete
-    const fresh = r.mode === "navigate" ? fetch(r.url, { cache: "no-cache" }) : fetch(new Request(r, { cache: "no-cache" }));
-    return e.respondWith(fresh.then(res => { if (res.ok) { const cp = res.clone(); caches.open(V).then(c => c.put(r, cp)); } return res; }).catch(() => caches.match(r, { ignoreSearch: true })));
+    // pagina: sempre l'ultima versione; file: hanno ?v= nel nome, quindi basta la rete normale
+    const fresh = r.mode === "navigate" ? fetch(r.url, { cache: "no-cache" }).catch(() => fetch(r)) : fetch(r);
+    return e.respondWith(fresh.then(res => { if (res.ok) { const cp = res.clone(); caches.open(V).then(c => c.put(r, cp)).catch(() => {}); } return res; })
+      .catch(() => caches.match(r, { ignoreSearch: true }).then(hit => hit || fetch(r))));
   }
   // server dei dischi: sempre dalla rete (i dati offline li tiene il sito)
   if (/workers\.dev$/.test(new URL(r.url).hostname) || new URL(r.url).pathname.startsWith("/api/")) return;

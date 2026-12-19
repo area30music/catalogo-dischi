@@ -62,7 +62,7 @@ async function createUser(env, { username, name, password, admin }) {
 }
 
 // pulisce un disco ricevuto dal sito, tenendo solo i campi previsti
-const FIELDS = ["artist", "title", "year", "country", "format", "media", "discs", "genres", "styles", "label", "catno", "barcode", "discogs", "cover", "added", "anecdote", "video", "notes"];
+const FIELDS = ["artist", "title", "year", "country", "format", "media", "discs", "genres", "styles", "label", "catno", "barcode", "discogs", "cover", "added", "anecdote", "video", "notes", "wish"];
 function cleanAlbum(a) {
   const o = {};
   for (const f of FIELDS) o[f] = (a?.[f] ?? "").toString().slice(0, f === "anecdote" || f === "notes" ? 4000 : 300);

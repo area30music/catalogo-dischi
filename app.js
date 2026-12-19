@@ -18,17 +18,21 @@ const rec = a => `<div class="rec" style="${col(a)}"><div class="disc"></div><di
 const vinyl = a => /vinil|LP|EP|box/i.test(a.media + a.format) || a.groups.some(g => g.side.startsWith("Lato"));
 
 // testata
-let artists = 0;
+let artists = 0, mode = "coll";
+const coll = () => D.filter(a => !a.wish), wishes = () => D.filter(a => a.wish);
 function refreshMeta() {
-  artists = new Set(D.map(a => a.artist)).size;
-  const tracks = D.reduce((n,a)=>n+ntr(a),0);
-  $("#stats").innerHTML = [[D.length,"dischi"],[artists,"artisti"],[tracks.toLocaleString("it-IT"),"brani"]].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join("");
+  const C0 = coll();
+  artists = new Set(C0.map(a => a.artist)).size;
+  const tracks = C0.reduce((n,a)=>n+ntr(a),0);
+  $("#nColl").textContent = C0.length; $("#nWish").textContent = D.length - C0.length;
+  $("#modes").querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", b.dataset.m === mode));
+  $("#stats").innerHTML = [[C0.length,"dischi"],[artists,"artisti"],[tracks.toLocaleString("it-IT"),"brani"]].map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join("");
   const own = window.CAT?.owner;
   $("#hero h1").innerHTML = own && !own.mine ? `La collezione<br><em>di ${esc(own.name)}</em>` : "La mia<br><em>collezione</em>";
   $("#empty").hidden = D.length > 0 || document.body.classList.contains("guest");
   document.body.classList.toggle("nodata", !D.length);
-  const withStory = D.filter(a => a.anecdote);
-  const sp = withStory[new Date().getDate() % (withStory.length || 1)] || D[0];
+  const withStory = C0.filter(a => a.anecdote);
+  const sp = withStory[new Date().getDate() % (withStory.length || 1)] || C0[0];
   if (sp) {
     $("#spot").innerHTML = `${rec(sp)}<div class="txt"><small>Disco del giorno</small><h2>${esc(sp.title)}</h2><p>${esc(sp.artist)} · ${esc(sp.year)}</p>${sp.anecdote?`<div class="q">${esc(sp.anecdote)}</div>`:""}</div>`;
     $("#spot").onclick = () => location.hash = sp.id;
@@ -40,7 +44,7 @@ refreshMeta();
 // generi
 let genre = "";
 let genres = [];
-const drawChips = () => (genres = [...new Set(D.flatMap(a => (a.genres||"").split(", ").filter(Boolean)))].sort(), $("#chips").innerHTML = ["", ...genres].map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g===genre}">${g?esc(g):"Tutti"}</button>`).join(""));
+const drawChips = () => (genres = [...new Set(D.filter(a => !!a.wish === (mode === "wish")).flatMap(a => (a.genres||"").split(", ").filter(Boolean)))].sort(), $("#chips").innerHTML = ["", ...genres].map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g===genre}">${g?esc(g):"Tutti"}</button>`).join(""));
 drawChips();
 $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return; genre = c.dataset.g; drawChips(); list(); };
 
@@ -215,7 +219,7 @@ function pullOut(x) {
   const a = typeof x === "number" ? cur[x] : x; if (!a) return;
   const keepTab = pulled && !$("#pull").hidden ? pullTab : "tutto";
   pulled = a; pullTab = keepTab;
-  const tags = [a.year, ...a.genres.split(", "), ...a.styles.split(", ").slice(0, 2)].filter(Boolean);
+  const tags = [a.wish ? "Nella lista dei desideri" : "", a.year, ...a.genres.split(", "), ...a.styles.split(", ").slice(0, 2)].filter(Boolean);
   $("#pull").innerHTML = `<div class="pcard" style="${col(a)}">
     <button class="x pclose" id="pX" aria-label="Chiudi">✕</button>
     <div class="pleft">${rec(a).replace('class="rec"', 'class="rec precord"')}<small class="pnum">N° ${num(a.n)}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p><div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
@@ -300,14 +304,16 @@ function setView(v) {
 
 function list() {
   const q = $("#q").value.trim().toLowerCase(), s = $("#sort").value;
-  let r = D.filter(a => (!genre || a.genres.includes(genre)) &&
+  let r = D.filter(a => !!a.wish === (mode === "wish") && (!genre || a.genres.includes(genre)) &&
     (!q || (a.artist+" "+a.title+" "+a.groups.map(x=>x.tracks.map(t=>t[1]).join(" ")).join(" ")).toLowerCase().includes(q)));
   if (s === "year") r = [...r].sort((a,b)=>(a.year||"9999").localeCompare(b.year||"9999"));
   if (s === "added") r = [...r].sort((a,b)=>b.added.localeCompare(a.added));
   cur = r;
-  $("#count").textContent = r.length === D.length ? "" : `${r.length} dischi trovati`;
+  const tot0 = mode === "wish" ? wishes().length : coll().length;
+  $("#count").textContent = r.length === tot0 ? "" : `${r.length} dischi trovati`;
   if (view === "flow") drawFlow();
   $("#grid").innerHTML = r.length ? r.map(a => `<button class="card" data-id="${esc(a.id)}">${rec(a)}<div class="ct"><h3>${esc(a.title)}</h3><p>${esc(a.artist)}${a.year?" · "+esc(a.year):""}${+a.discs>1?`<span class="badge">${esc(a.discs)} LP</span>`:""}</p></div><span class="yr">${esc(a.year)}</span></button>`).join("")
+    : mode === "wish" && !wishes().length ? `<div class="empty-state" style="grid-column:1/-1"><h2>La lista dei desideri è vuota</h2><p>Segna qui i dischi che vuoi comprare: quando li prendi, un tocco e passano nella collezione.</p>${window.CAT?.canEdit?.() ? `<div class="mact"><button class="btn" data-act="add">＋ Aggiungi un desiderio</button></div>` : ""}</div>`
     : `<p class="empty">Nessun disco trovato.</p>`;
   reveal();
 }
@@ -386,8 +392,8 @@ function paginateIndex(first) {
   }
 }
 function printPages(arr, full) {
-  const cover = full ? `<article class="page cover-page"><div class="big"><div class="disc" style="--lbl:#ff5a36;position:relative"></div></div><div></div><div><h1>Catalogo<br><em>dischi</em></h1><p>${D.length} dischi · ${artists} artisti · aggiornato al ${new Date().toLocaleDateString("it-IT")}</p></div></article>` : "";
-  const idx = full ? `<article class="page index-page"><h2>Indice</h2><ol>${D.map(a=>`<li><span>${num(a.n)}</span><div><b>${esc(a.artist)}</b> — ${esc(a.title)}</div></li>`).join("")}</ol></article>` : "";
+  const cover = full ? `<article class="page cover-page"><div class="big"><div class="disc" style="--lbl:#ff5a36;position:relative"></div></div><div></div><div><h1>Catalogo<br><em>dischi</em></h1><p>${arr.length} dischi · ${new Set(arr.map(x => x.artist)).size} artisti · aggiornato al ${new Date().toLocaleDateString("it-IT")}</p></div></article>` : "";
+  const idx = full ? `<article class="page index-page"><h2>Indice</h2><ol>${arr.map(a=>`<li><span>${num(a.n)}</span><div><b>${esc(a.artist)}</b> — ${esc(a.title)}</div></li>`).join("")}</ol></article>` : "";
   const pr = $("#print");
   pr.innerHTML = cover + idx + arr.map(page).join("");
   pr.classList.add("measure");
@@ -406,9 +412,9 @@ window.printPages = printPages; window.fitPage = fit;
 $("#q").oninput = $("#sort").onchange = list;
 $("#grid").onclick = e => { const c = e.target.closest(".card"); if (c) location.hash = c.dataset.id; };
 $("#home").onclick = () => { location.hash = ""; };
-$("#printAll").onclick = () => printPages(D, true);
+$("#printAll").onclick = () => printPages(coll(), true);
 addEventListener("hashchange", () => location.hash.length > 1 ? show(decodeURIComponent(location.hash.slice(1))) : home());
-$("#printFilt").onclick = () => { if (!cur.length) return; printPages(cur, cur.length === D.length); };
+$("#printFilt").onclick = () => { if (!cur.length) return; printPages(cur, mode === "coll" && cur.length === coll().length); };
 $("#vGrid").onclick = () => setView("grid");
 $("#vList").onclick = () => setView("list");
 // pannello impostazioni
@@ -455,7 +461,68 @@ function setData(arr) {
   refreshMeta(); drawChips(); list();
   if (location.hash.length > 1 && !$("#pull").hidden) pullOut(D.find(x => x.id === decodeURIComponent(location.hash.slice(1))));
 }
-window.CAT = Object.assign(window.CAT || {}, { D, ORIG, setData, list, show, close: () => !$("#pull").hidden && closePull(), esc, img, rec, col, num, mmss, tot, $, get view() { return view; }, rerenderShelf: () => view === "shelf" && drawShelf() });
+window.CAT = Object.assign(window.CAT || {}, { D, ORIG, setData, list, show, close: () => !$("#pull").hidden && closePull(), esc, img, rec, col, num, mmss, tot, $, rerenderShelf: () => view === "shelf" && drawShelf() });
+Object.defineProperty(window.CAT, "mode", { get: () => mode, configurable: true });
+Object.defineProperty(window.CAT, "view", { get: () => view, configurable: true });
+
+// ---- collezione / lista dei desideri ----
+function setMode(m) {
+  mode = m; genre = "";
+  if (!$("#pull").hidden) closePull();
+  refreshMeta(); drawChips(); list();
+}
+$("#modes").onclick = e => { const b = e.target.closest("[data-m]"); if (b) setMode(b.dataset.m); };
+
+// ---- cosa ascolto stasera? un disco a caso ----
+function pickRandom() {
+  const pool = cur.length ? cur : coll();
+  if (!pool.length) return;
+  if (!$("#panel").hidden) $("#closeP").click();
+  const ov = document.createElement("div");
+  ov.className = "rnd";
+  ov.innerHTML = `<div class="rndbox"><p>Cosa ascolto stasera?</p><div class="rndrec"></div><h2 id="rndT">&nbsp;</h2><span id="rndA">&nbsp;</span></div>`;
+  document.body.append(ov);
+  const box = ov.querySelector(".rndrec"), pick = pool[Math.floor(Math.random() * pool.length)];
+  let n = 0, delay = 60;
+  const step = () => {
+    const a = n >= 14 ? pick : pool[Math.floor(Math.random() * pool.length)];
+    box.innerHTML = rec(a); $("#rndT").textContent = a.title; $("#rndA").textContent = a.artist;
+    if (n++ < 14) { delay *= 1.17; setTimeout(step, delay); }
+    else { ov.classList.add("done"); setTimeout(() => { ov.remove(); pullOut(pick); }, 1100); }
+  };
+  step();
+  ov.onclick = () => { ov.remove(); };
+}
+$("#vRand").onclick = pickRandom;
+$("#openRand").onclick = pickRandom;
+
+// ---- statistiche ----
+function showStats() {
+  const C0 = coll();
+  if (!$("#panel").hidden) $("#closeP").click();
+  const count = (arr, key) => { const m = new Map(); for (const a of arr) for (const k of [].concat(key(a)).filter(Boolean)) m.set(k, (m.get(k) || 0) + 1); return [...m].sort((x, y) => y[1] - x[1]); };
+  const bars = (rows, max = 10) => { const top = rows.slice(0, max), hi = Math.max(1, ...top.map(r => r[1])); return top.length ? top.map(([k, v]) => `<div class="bar"><span class="bl">${esc(k)}</span><span class="bt"><i style="width:${Math.max(3, v / hi * 100)}%"></i></span><b>${v}</b></div>`).join("") : "<p class='pmut'>Nessun dato.</p>"; };
+  const secs = C0.reduce((m, a) => m + a.groups.reduce((x, g) => x + tot(g.tracks), 0), 0);
+  const decades = count(C0, a => /^\d{4}$/.test(a.year) ? a.year.slice(0, 3) + "0" : "").sort((x, y) => x[0].localeCompare(y[0])).map(([k, v]) => ["Anni " + (k.slice(2) === "00" || k.slice(2) === "10" || k.slice(2) === "20" ? k : k.slice(2)), v]);
+  const ov = document.createElement("div");
+  ov.className = "mdl"; ov.id = "statsMdl";
+  ov.innerHTML = `<div class="mbox wide" role="dialog" aria-modal="true"><div class="ehead"><h2>Statistiche${window.CAT?.owner && !window.CAT.owner.mine ? " · " + esc(window.CAT.owner.name) : ""}</h2><button class="x" data-close aria-label="Chiudi">✕</button></div>
+    <div class="kpis">${[[C0.length, "dischi"], [new Set(C0.map(a => a.artist)).size, "artisti"], [C0.reduce((n, a) => n + ntr(a), 0).toLocaleString("it-IT"), "brani"], [Math.round(secs / 3600).toLocaleString("it-IT") + " h", "di musica"], [wishes().length, "desideri"]].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+    <div class="sgrid">
+      <section><h3>Generi</h3>${bars(count(C0, a => a.genres.split(", ")))}</section>
+      <section><h3>Decenni (anno di questa edizione)</h3>${bars(decades, 12)}</section>
+      <section><h3>Artisti con più dischi</h3>${bars(count(C0, a => a.artist))}</section>
+      <section><h3>Supporto</h3>${bars(count(C0, a => a.media || "Non indicato"))}</section>
+      <section><h3>Dischi aggiunti per anno</h3>${bars(count(C0, a => (a.added || "").slice(0, 4)).sort((x, y) => x[0].localeCompare(y[0])), 12)}</section>
+      <section><h3>Etichette</h3>${bars(count(C0, a => (a.label || "").split(", ")[0]))}</section>
+    </div></div>`;
+  ov.addEventListener("click", e => { if (e.target === ov || e.target.closest("[data-close]")) ov.remove(); });
+  document.body.append(ov);
+}
+$("#stats").onclick = showStats;
+$("#stats").onkeydown = e => { if (e.key === "Enter") showStats(); };
+$("#openStats").onclick = showStats;
+addEventListener("keydown", e => { if (e.key === "Escape") $("#statsMdl")?.remove(); });
 
 // ---- modalità vetrina: i dischi scorrono da soli ----
 let K = null;

@@ -3,7 +3,8 @@
 {
 const API = (window.CATALOGO_API || "").replace(/\/+$/, "");
 const C = window.CAT;
-const { $, esc } = C;
+if (!C) throw new Error("app.js non caricato: ricarica la pagina");
+const $ = C.$, esc = C.esc;
 const ls = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
 let token = ls.get("sessione");
@@ -117,7 +118,8 @@ function drawAddButton() {
     if (!b) { b = document.createElement("button"); b.id = "addBtn"; b.className = "btn"; b.dataset.act = "add"; b.innerHTML = "＋ <span class=\"bt\">Aggiungi</span>"; $("#gear").before(b); }
   } else b?.remove();
 }
-C.tools = a => canEdit() ? `<button class="btn ghost" data-act="edit" data-id="${esc(a.id)}">Modifica</button>` : "";
+C.canEdit = canEdit;
+C.tools = a => canEdit() ? `${a.wish ? `<button class="btn" data-act="bought" data-id="${esc(a.id)}">L'ho comprato!</button>` : ""}<button class="btn ghost" data-act="edit" data-id="${esc(a.id)}">Modifica</button>` : "";
 
 // ---------- accesso ----------
 function loginForm(setup) {
@@ -182,7 +184,7 @@ const F = [
 ];
 function editor(a) {
   const isNew = !a;
-  a = a ? JSON.parse(JSON.stringify(a)) : { groups: [], credits: [], added: new Date().toISOString().slice(0, 10), media: "Vinile", discs: "1" };
+  a = a ? JSON.parse(JSON.stringify(a)) : { groups: [], credits: [], added: new Date().toISOString().slice(0, 10), media: "Vinile", discs: "1", wish: C.mode === "wish" ? "1" : "" };
   const m = modal(`<div class="ehead"><h2>${isNew ? "Nuovo disco" : "Modifica disco"}</h2><button class="x" data-close aria-label="Chiudi">✕</button></div>
     ${isNew ? `<div class="ebar">
       <button class="btn" type="button" id="escan"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scansiona il codice a barre</button>
@@ -202,6 +204,7 @@ function editor(a) {
         <textarea name="tracks" rows="12" spellcheck="false">${esc(groupsToText(a.groups))}</textarea></label>
       <label class="full"><span class="lrow">Aneddoto <button type="button" class="mini ghost" id="eane">Scrivilo in automatico</button></span><textarea name="anecdote" rows="3">${esc(a.anecdote)}</textarea><small id="eanes"></small></label>
       <label class="full">Musicisti <small>separati da virgola</small><textarea name="credits" rows="2">${esc((a.credits || []).join(", "))}</textarea></label>
+      <label class="tg full"><input type="checkbox" name="wish" ${a.wish ? "checked" : ""}><span>Lista dei desideri: non ce l'ho ancora, lo voglio comprare</span></label>
       <label class="full">Note personali<textarea name="notes" rows="2" placeholder="Dove l'hai comprato, condizioni, firme…">${esc(a.notes)}</textarea></label>
       <p class="ferr full" id="eerr"></p>
       <div class="mact full">
@@ -295,6 +298,7 @@ function editor(a) {
     const out = { ...a };
     for (const [k] of F) out[k] = (v[k] ?? "").toString().trim();
     out.cover = v.cover.trim(); out.anecdote = v.anecdote.trim(); out.notes = v.notes.trim();
+    out.wish = v.wish ? "1" : "";
     out.credits = v.credits.split(",").map(x => x.trim()).filter(Boolean);
     out.groups = textToGroups(v.tracks);
     delete out.n; delete out.updated;
@@ -428,6 +432,16 @@ async function findCovers() {
   };
 }
 
+// ---------- dalla lista dei desideri alla collezione ----------
+async function bought(id) {
+  const a = C.D.find(x => x.id === id); if (!a) return;
+  const out = { ...a, wish: "", added: new Date().toISOString().slice(0, 10) }; delete out.n; delete out.updated;
+  try {
+    const s = await api("/api/albums/" + encodeURIComponent(id), { method: "PUT", body: out });
+    commit(C.D.map(x => x.id === id ? s : x)); C.close(); toast(`"${a.title}" è entrato nella collezione!`);
+  } catch (err) { toast(err.message, 1); }
+}
+
 // ---------- importazione CSV di Music Buddy ----------
 function parseCSV(text) {
   const rows = []; let row = [], cell = "", q = false;
@@ -545,6 +559,7 @@ document.addEventListener("click", e => {
   else if (act === "add") { $("#panel").hidden || $("#closeP").click(); editor(null); }
   else if (act === "edit") { const a = C.D.find(x => x.id === b.dataset.id); if (a) editor(a); }
   else if (act === "import") importForm();
+  else if (act === "bought") bought(b.dataset.id);
   else if (act === "covers") { $("#panel").hidden || $("#closeP").click(); findCovers(); }
   else if (act === "users") usersForm();
   else if (act === "password") passwordForm();

@@ -8,13 +8,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script>
 // se qualcosa va storto lo mostro in basso, così si può fotografare e sistemare
-window.addEventListener("error", function (e) { try { var d = document.getElementById("jserr") || document.body.appendChild(Object.assign(document.createElement("div"), { id: "jserr" })); d.textContent = "Errore: " + (e.message || e) + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""); d.onclick = function () { d.remove(); }; } catch (x) {} });
+window.addEventListener("error", function (e) { try { var d = document.getElementById("jserr") || document.body.appendChild(Object.assign(document.createElement("div"), { id: "jserr" })); var line = document.createElement("div"); line.textContent = "Errore: " + (e.message || e) + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""); d.appendChild(line); d.onclick = function () { d.remove(); }; } catch (x) {} });
 </script>
-<script>window.APP_VERSION = 9;</script>
+<script>window.APP_VERSION = 11;</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-512.png">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <header>
@@ -44,7 +44,8 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
   <div class="hero-in">
     <div>
       <h1>La mia<br><em>collezione</em></h1>
-      <div class="stats" id="stats"></div>
+      <div class="stats" id="stats" role="button" tabindex="0" title="Apri le statistiche"></div>
+      <div class="modes" id="modes" role="tablist"><button data-m="coll" role="tab">Collezione <b id="nColl"></b></button><button data-m="wish" role="tab">Desideri <b id="nWish"></b></button></div>
     </div>
     <button class="spot" id="spot"></button>
   </div>
@@ -55,6 +56,7 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
     <button id="vGrid" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Griglia</button>
     <button id="vList" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><rect x="3" y="4" width="3" height="4"/><rect x="3" y="10" width="3" height="4"/><rect x="3" y="16" width="3" height="4"/></svg>Elenco</button>
     <button id="vFlow" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16"/><path d="M5 6v12M19 6v12M2 8v8M22 8v8"/></svg>Sfoglia</button>
+    <button id="vRand" title="Cosa ascolto stasera? Pesca un disco a caso"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.3" fill="currentColor"/></svg>A caso</button>
     <button id="vKiosk" aria-label="Avvia la vetrina" title="Vetrina: i dischi scorrono da soli"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>Vetrina</button>
     <button id="vShelf" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 19V6M8 19V4M11 19V7M14.5 19l3.5-13M19 19V9"/></svg>Scaffale</button>
   </div>
@@ -92,6 +94,7 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
 <div class="scrim" id="scrim" hidden></div>
 <aside class="panel" id="panel" aria-label="Impostazioni" hidden>
   <div class="phead"><h2>Impostazioni</h2><button class="x" id="closeP" aria-label="Chiudi">✕</button></div>
+  <section><h3>La collezione</h3><div class="alist"><button id="openStats">Statistiche</button><button id="openRand">Cosa ascolto stasera? (un disco a caso)</button></div></section>
   <section><h3>Stampa e PDF</h3>
     <div class="alist"><button id="printAll">Stampa tutto il catalogo (copertina, indice e una pagina per disco)</button><button id="printFilt">Stampa solo i dischi che vedi adesso (ricerca e genere)</button></div>
     <p class="pnote" style="margin-top:8px">Per un disco solo: aprilo e premi "Stampa pagina A4". Dalla finestra di stampa puoi anche salvare in PDF.</p></section>
@@ -115,8 +118,8 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
 <div class="khint" id="khint" hidden>Tocca lo schermo per uscire dalla vetrina</div>
 <div id="print"></div>
 
-<script src="config.js?v=9"></script>
-<script src="app.js?v=9"></script>
-<script src="admin.js?v=9"></script>
+<script src="config.js?v=11"></script>
+<script src="app.js?v=11"></script>
+<script src="admin.js?v=11"></script>
 </body>
 </html>

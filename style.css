@@ -466,3 +466,31 @@ body.guest .search,body.guest #sort,body.guest #addBtn{display:none!important}
 body.nodata .viewbar,body.nodata .flow,body.nodata .grid,body.nodata .count,body.nodata .spot{display:none!important}
 body.nodata .hero{border-bottom:0}
 @media (max-width:900px){.wel-in{grid-template-columns:1fr;gap:24px;text-align:left}.wel-art .disc{max-width:260px}}
+
+/* collezione / desideri */
+.modes{display:inline-flex;margin-top:22px;background:var(--bg2);border:1px solid var(--line);border-radius:99px;padding:3px}
+.modes button{border:0;background:none;border-radius:99px;padding:9px 16px;min-height:42px;font-weight:600;color:var(--mut);cursor:pointer}
+.modes button b{font-weight:800;margin-left:4px;opacity:.7}
+.modes button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.stats{cursor:pointer}.stats:hover b{color:var(--acc)}
+#vRand svg{fill:none}
+/* un disco a caso */
+.rnd{position:fixed;inset:0;z-index:45;display:grid;place-items:center;background:rgba(0,0,0,.7);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);animation:fade .2s}
+.rndbox{width:min(340px,80vw);text-align:center;color:#fff}
+.rndbox p{color:var(--gold);font-weight:700;margin:0 0 16px}
+.rndrec .rec{width:100%}
+.rndrec .disc{position:absolute;inset:3%;transition:transform .8s cubic-bezier(.3,.7,.3,1)}
+.rnd.done .rndrec .disc{transform:translateX(30%) rotate(200deg)}
+.rndbox h2{margin:18px 0 2px;font-stretch:118%;font-size:24px;line-height:1.1}
+.rndbox span{color:#ccc}
+/* statistiche */
+.kpis{display:flex;flex-wrap:wrap;gap:12px 34px;margin:6px 0 20px}
+.kpis b{display:block;font-size:32px;font-stretch:118%;font-weight:800;line-height:1}
+.kpis span{color:var(--mut);font-size:14px}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px 30px}
+.sgrid h3{margin:0 0 10px;font-size:13px;color:var(--gold)}
+.bar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 2.4em;align-items:center;gap:10px;padding:3px 0;font-size:14px}
+.bar .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .bt{height:10px;background:var(--bg2);border-radius:99px;overflow:hidden}
+.bar .bt i{display:block;height:100%;background:var(--acc);border-radius:99px}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
