@@ -529,3 +529,11 @@ body.lite .sb{background-image:none!important}
 body.lite .cv{box-shadow:none}
 body.lite .sb::before{background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(0,0,0,.1) 40%,rgba(0,0,0,.35))}
 body.lite .sb{filter:brightness(1.5) saturate(1.1)}
+/* touch (iPhone/iPad): niente vinile che esce dalle copertine della griglia mentre scorri, e meno lavoro grafico */
+@media (hover:none){
+  .card .disc{display:none}
+  .card:hover .disc,.card:focus-visible .disc{transform:none}
+  .sleeve::after{display:none}
+  .card .sleeve{box-shadow:0 8px 16px rgba(0,0,0,.4)}
+}
+.fl:not(.on) .disc{display:none}
