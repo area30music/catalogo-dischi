@@ -123,8 +123,8 @@ function drawShelf() {
   setNowShelf(Math.round(SH.ft));
 }
 function measure() {
-  const sh = $("#shelf"), W = sh.clientWidth, n = cur.length || 1;
-  SH.C = $("#row").clientHeight;
+  const sh = $("#shelf"), W = sh.clientWidth || document.documentElement.clientWidth || innerWidth, n = cur.length || 1;
+  SH.C = $("#row").clientHeight || Math.min(360, Math.max(170, innerHeight * .44));
   SH.d = Math.max(10, Math.min(20, (W - 48) / n));
   sh.style.setProperty("--d", SH.d + "px");
   const T = n * SH.d;
@@ -136,6 +136,7 @@ function measure() {
 const closedX = f => SH.pad + f * SH.d - SH.s;
 function frame() {
   SH.run = 0;
+  if (!SH.W || SH.W < 50 || !SH.C) measure();
   // scorrimento automatico quando il dito è vicino ai bordi
   if (SH.edge) { SH.s = Math.max(0, Math.min(SH.max, SH.s + SH.edge)); SH.ft = Math.max(0, Math.min(cur.length - 1, (SH.x - SH.pad + SH.s) / SH.d - .5)); }
   SH.f += (SH.ft - SH.f) * .22; SH.A += (SH.At - SH.A) * .16;
@@ -502,7 +503,7 @@ function showStats() {
   const C0 = coll();
   if (!$("#panel").hidden) $("#closeP").click();
   const count = (arr, key) => { const m = new Map(); for (const a of arr) for (const k of [].concat(key(a)).filter(Boolean)) m.set(k, (m.get(k) || 0) + 1); return [...m].sort((x, y) => y[1] - x[1]); };
-  const bars = (rows, max = 10) => { const top = rows.slice(0, max), hi = Math.max(1, ...top.map(r => r[1])); return top.length ? top.map(([k, v]) => `<div class="bar"><span class="bl">${esc(k)}</span><span class="bt"><i style="width:${Math.max(3, v / hi * 100)}%"></i></span><b>${v}</b></div>`).join("") : "<p class='pmut'>Nessun dato.</p>"; };
+  const bars = (rows, max = 10) => { const top = rows.slice(0, max), hi = Math.max(1, ...top.map(r => r[1])); return top.length ? top.map(([k, v]) => `<div class="sbar"><span class="bl">${esc(k)}</span><span class="sbt"><i style="width:${Math.max(3, v / hi * 100)}%"></i></span><b>${v}</b></div>`).join("") : "<p class='pmut'>Nessun dato.</p>"; };
   const secs = C0.reduce((m, a) => m + a.groups.reduce((x, g) => x + tot(g.tracks), 0), 0);
   const decades = count(C0, a => /^\d{4}$/.test(a.year) ? a.year.slice(0, 3) + "0" : "").sort((x, y) => x[0].localeCompare(y[0])).map(([k, v]) => ["Anni " + (k.slice(2) === "00" || k.slice(2) === "10" || k.slice(2) === "20" ? k : k.slice(2)), v]);
   const ov = document.createElement("div");

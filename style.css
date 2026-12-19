@@ -489,8 +489,38 @@ body.nodata .hero{border-bottom:0}
 .kpis span{color:var(--mut);font-size:14px}
 .sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px 30px}
 .sgrid h3{margin:0 0 10px;font-size:13px;color:var(--gold)}
-.bar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 2.4em;align-items:center;gap:10px;padding:3px 0;font-size:14px}
-.bar .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar .bt{height:10px;background:var(--bg2);border-radius:99px;overflow:hidden}
-.bar .bt i{display:block;height:100%;background:var(--acc);border-radius:99px}
-.bar b{text-align:right;font-variant-numeric:tabular-nums}
+.sbar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 2.4em;align-items:center;gap:10px;padding:3px 0;font-size:14px}
+.sbar .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sbar .sbt{height:10px;background:var(--bg2);border-radius:99px;overflow:hidden}
+.sbar .sbt i{display:block;height:100%;background:var(--acc);border-radius:99px}
+.sbar b{text-align:right;font-variant-numeric:tabular-nums}
+
+/* Safari meno recenti: niente scorrimento orizzontale della pagina */
+html,body{overflow-x:hidden}
+@supports (overflow:clip){html,body{overflow-x:clip}}
+.shelf{overflow:hidden}
+.viewbar,.hero,.welcome{max-width:100vw}
+
+/* barra in alto: tutto su una riga, si stringe invece di andare a capo */
+@media (min-width:701px){
+  .bar{flex-wrap:nowrap;gap:10px}
+  .brand{flex:0 0 auto;white-space:nowrap;margin-right:auto}
+  .search{flex:1 1 220px;width:auto;max-width:380px}
+  #sort{flex:0 0 auto}
+  #addBtn,.gear{flex:0 0 auto}
+}
+@media (min-width:701px) and (max-width:980px){.brand .bname{display:none}#addBtn{padding:10px 14px}}
+#addBtn{white-space:nowrap;text-decoration:none}
+#addBtn svg{flex:none}
+.brand .bname{white-space:nowrap}
+/* fallback per Safari che non conoscono color-mix e le unità cqi (es. iPad Air 2) */
+@supports not (color: color-mix(in srgb, red, blue)){
+  .pull{background:rgba(20,18,16,.78)}
+  :root[data-theme=light] .pull{background:rgba(245,240,232,.85)}
+  .pnav{background:var(--bg2)}
+  .callout{background:var(--bg2);border-color:var(--acc)}
+}
+@supports not (width:1cqi){
+  .ph b{font-size:15px}.ph span{font-size:11px}
+  .page .cov .ph b{font-size:15pt}
+}

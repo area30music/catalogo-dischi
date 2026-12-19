@@ -116,7 +116,7 @@ function drawAccount() {
 function drawAddButton() {
   let b = $("#addBtn");
   if (canEdit()) {
-    if (!b) { b = document.createElement("button"); b.id = "addBtn"; b.className = "btn"; b.dataset.act = "add"; b.innerHTML = "＋ <span class=\"bt\">Aggiungi</span>"; $("#gear").before(b); }
+    if (!b) { b = document.createElement("button"); b.id = "addBtn"; b.className = "btn"; b.dataset.act = "add"; b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span class="bt">Aggiungi</span>'; b.setAttribute("aria-label", "Aggiungi un disco"); $("#gear").before(b); }
   } else b?.remove();
 }
 C.canEdit = canEdit;
