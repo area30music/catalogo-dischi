@@ -33,6 +33,11 @@ jobs:
           sed -i "s/__DB_ID__/$ID/" wrangler.toml
       - name: Prepara le tabelle
         run: npx wrangler d1 execute catalogo-dischi --remote --file=schema.sql -y
+      - name: Collega Discogs (se c'è il token)
+        env:
+          DISCOGS_TOKEN: ${{ secrets.DISCOGS_TOKEN }}
+        run: |
+          if [ -n "$DISCOGS_TOKEN" ]; then printf '%s' "$DISCOGS_TOKEN" | npx wrangler secret put DISCOGS_TOKEN; else echo "Token Discogs non ancora inserito"; fi
       - name: Pubblica il server
         run: npx wrangler deploy | tee deploy.log
       - name: Controllo
@@ -44,6 +49,9 @@ jobs:
           echo "Prova ricerca copertine:"
           curl -s "$URL/api/covers?q=michael%20jackson%20thriller&debug=1"; echo
           curl -s "$URL/api/covers?q=michael%20jackson%20thriller" | head -c 300; echo
+          echo "Prova Discogs:"
+          curl -s "$URL/api/discogs?q=mixage" | head -c 600; echo
+          curl -s "$URL/api/discogs?id=249504" | head -c 500; echo
           echo "Prova aneddoto:"
           curl -s "$URL/api/anecdote?artist=Lucio%20Battisti&title=Anima%20latina&year=1974"; echo
           echo "Prova codice a barre:"

@@ -88,6 +88,58 @@ async function uniqueId(env, userId, base, keep) {
   }
 }
 
+
+// ---- Discogs: la libreria più completa per vinili, compilation e stampe italiane ----
+// serve un "token personale" di Discogs, salvato come segreto DISCOGS_TOKEN
+const DG_UA = "CatalogoDischi/1.0 +https://area30music.github.io/catalogo-dischi/";
+async function dgGet(env, path) {
+  // la scheda di un disco si legge anche senza token; la ricerca invece lo richiede
+  if (!env.DISCOGS_TOKEN && !path.startsWith("/releases/")) throw new Error("La ricerca su Discogs non è ancora collegata: puoi incollare qui il link del disco preso da discogs.com.");
+  const H = { "User-Agent": DG_UA, Accept: "application/json" };
+  if (env.DISCOGS_TOKEN) H.Authorization = "Discogs token=" + env.DISCOGS_TOKEN;
+  const r = await fetch("https://api.discogs.com" + path, { headers: H });
+  const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
+  if (!r.ok) throw new Error("Discogs: " + (j?.message || r.status));
+  return j;
+}
+async function discogsSearch(env, q, barcode) {
+  const j = await dgGet(env, `/database/search?type=release&per_page=25&${barcode ? "barcode=" + encodeURIComponent(barcode) : "q=" + encodeURIComponent(q)}`);
+  return (j.results || []).map(r => {
+    const [artist, ...rest] = (r.title || "").split(" - ");
+    return { src: "Discogs", id: "dg" + r.id, url: r.cover_image || "", thumb: r.thumb || r.cover_image || "", title: rest.join(" - ") || r.title, artist: rest.length ? artist : "",
+      year: r.year || "", country: r.country || "", format: (r.format || []).slice(0, 3).join(", "), label: (r.label || [])[0] || "", catno: r.catno || "", size: 600 };
+  });
+}
+const dgName = s => (s || "").replace(/\s\(\d+\)$/, "").replace(/\*$/, "");
+const secs = d => { const p = (d || "").split(":").map(Number); return p.some(isNaN) ? 0 : p.reduce((a, b) => a * 60 + b, 0); };
+async function discogsRelease(env, id) {
+  const r = await dgGet(env, "/releases/" + encodeURIComponent(id));
+  const groups = [];
+  const fmt = (r.formats || [])[0] || {};
+  const media = /vinyl/i.test(fmt.name) ? "Vinile" : /cd/i.test(fmt.name) ? "CD" : /cass/i.test(fmt.name) ? "Cassetta" : fmt.name || "";
+  for (const t of r.tracklist || []) {
+    if (t.type_ === "heading") continue;
+    const pos = (t.position || "").trim();
+    const m = pos.match(/^([A-Z]+)(\d*)/i);
+    let side = "", num = pos;
+    if (m && /^[A-Z]+$/i.test(m[1])) { side = "Lato " + m[1].toUpperCase(); num = m[2] || "1"; }
+    else if (/^\d+-\d+/.test(pos)) { side = "Disco " + pos.split("-")[0]; num = pos.split("-")[1]; }
+    if (!groups.length || groups[groups.length - 1].side !== side) groups.push({ side, tracks: [] });
+    const who = (t.artists || []).map(a => dgName(a.anv || a.name) + (a.join ? " " + a.join + " " : "")).join("").trim();
+    groups[groups.length - 1].tracks.push([num, (who ? who + " – " : "") + (t.title || ""), secs(t.duration)]);
+  }
+  const img = (r.images || []).find(i => i.type === "primary") || (r.images || [])[0];
+  const lab = (r.labels || [])[0] || {};
+  return {
+    source: "Discogs", artist: (r.artists || []).map(a => dgName(a.anv || a.name) + (a.join ? " " + a.join + " " : "")).join("").replace(/^Various$/, "Artisti vari").trim(),
+    title: r.title || "", year: String(r.year || r.released || "").slice(0, 4), country: r.country || "",
+    label: dgName(lab.name), catno: lab.catno || "", barcode: ((r.identifiers || []).find(i => i.type === "Barcode")?.value || "").replace(/\D/g, ""),
+    media, format: [fmt.name, ...(fmt.descriptions || [])].filter(Boolean).join(", "), discs: String(fmt.qty || ""),
+    genres: (r.genres || []).join(", "), styles: (r.styles || []).join(", "), discogs: String(r.id), cover: img?.uri || "",
+    credits: (r.extraartists || []).slice(0, 60).map(a => `${a.role}: ${dgName(a.anv || a.name)}`), groups,
+  };
+}
+
 // ricerca copertine e dati su Deezer e iTunes (gratuiti, senza chiave)
 async function searchCovers(q, debug) {
   const out = [];
@@ -201,7 +253,7 @@ export default {
       // primo avvio: si crea il primo utente (amministratore) solo se non ce n'è ancora nessuno
       if (p === "/api/status") {
         const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-        return json({ users: n.n, needsSetup: n.n === 0 });
+        return json({ users: n.n, needsSetup: n.n === 0, discogs: !!env.DISCOGS_TOKEN });
       }
       if (p === "/api/setup" && req.method === "POST") {
         const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
@@ -232,6 +284,13 @@ export default {
 
       // ricerca copertine e dati (libera: è solo una ricerca su Deezer e iTunes)
       if (p === "/api/covers" && req.method === "GET") return json(await searchCovers(url.searchParams.get("q") || "", url.searchParams.has("debug")));
+      if (p === "/api/discogs" && req.method === "GET") {
+        try {
+          if (url.searchParams.has("id")) return json(await discogsRelease(env, url.searchParams.get("id")));
+          if (url.searchParams.has("code")) return json(await discogsSearch(env, "", url.searchParams.get("code").replace(/\D/g, "")));
+          return json(await discogsSearch(env, url.searchParams.get("q") || ""));
+        } catch (e) { return err(e.message, 502); }
+      }
       if (p === "/api/lookup" && req.method === "GET") return json(await lookupAlbum(url.searchParams.get("id") || ""));
       if (p === "/api/anecdote" && req.method === "GET") {
         const q = url.searchParams;

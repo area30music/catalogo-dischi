@@ -201,10 +201,10 @@ function editor(a) {
     </div>` : ""}
     <div class="esearch">
       <label class="lbl">Cerca su internet per copertina${isNew ? ", titolo e brani" : " migliore"}</label>
-      <div class="srow"><input id="eq" type="search" value="${esc([a.artist, a.title].filter(Boolean).join(" "))}" placeholder="Artista e titolo"><button class="btn" id="eqb" type="button">Cerca</button></div>
+      <div class="srow"><input id="eq" type="search" value="${esc([a.artist, a.title].filter(Boolean).join(" "))}" placeholder="Artista e titolo, o link di Discogs"><button class="btn" id="eqb" type="button">Cerca</button></div>
       <div class="cres" id="cres"></div>
     </div>
-    <form id="ef" class="form egrid">
+    <form id="ef" class="form egrid"><input type="hidden" name="discogs" value="${esc(a.discogs ?? "")}">
       <div class="ecov"><div class="cprev" id="cprev">${a.cover ? `<img src="${esc(a.cover)}" alt="">` : "<span>Nessuna copertina</span>"}</div>
         <label>Indirizzo della copertina<input name="cover" id="ecover" value="${esc(a.cover)}" placeholder="https://…"></label>
         <label class="upl">Oppure carica una foto<input type="file" accept="image/*" id="efile"></label></div>
@@ -235,31 +235,48 @@ function editor(a) {
     cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
     setCover(cv.toDataURL("image/jpeg", .82));
   };
+  // ricerca su più librerie insieme: Discogs (la più completa per vinili e compilation), MusicBrainz, Deezer e iTunes
   const search = async () => {
     const q = $("#eq").value.trim(); if (!q) return;
-    const box = $("#cres"); box.innerHTML = `<p class="pnote">Cerco…</p>`;
-    try {
-      const res = await api("/api/covers?q=" + encodeURIComponent(q));
-      box.innerHTML = res.length ? res.map((r, i) => `<div class="cr"><img src="${esc(r.thumb)}" alt="" loading="lazy"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.year ? " · " + esc(r.year) : ""}</span><small>${esc(r.src)} · ${r.size}px</small>
-        <button type="button" class="mini" data-cov="${i}">Usa copertina</button>${r.src === "Deezer" ? `<button type="button" class="mini ghost" data-fill="${esc(r.id.slice(2))}" data-cov2="${i}">Usa tutto</button>` : ""}</div>`).join("")
-        : `<p class="pnote">Nessun risultato. Prova con parole diverse.</p>`;
-      box.onclick = async e => {
-        const b = e.target.closest("button"); if (!b) return;
-        if (b.dataset.cov) { setCover(res[+b.dataset.cov].url); toast("Copertina scelta."); }
-        if (b.dataset.fill) {
-          busy(b, true);
-          try {
-            const d = await api("/api/lookup?id=" + encodeURIComponent(b.dataset.fill));
-            for (const k of ["artist", "title", "year", "label", "genres", "barcode"]) if (d[k] && (isNew || !f[k].value)) f[k].value = d[k];
-            if (d.groups?.length && (isNew || !f.tracks.value.trim())) f.tracks.value = groupsToText(d.groups);
-            setCover(res[+b.dataset.cov2].url);
-            toast("Dati compilati: controlla i lati e i brani.");
-            autoAnecdote(false);
-          } catch (err) { toast(err.message, 1); }
-          busy(b, false);
-        }
-      };
-    } catch (err) { box.innerHTML = `<p class="ferr">${esc(err.message)}</p>`; }
+    const box = $("#cres");
+    // link di Discogs incollato (es. discogs.com/release/12345-…): prendo direttamente quel disco
+    const dl = q.match(/discogs\.com\/(?:[a-z]{2}\/)?(?:[^/]+\/)?release\/(\d+)/i) || q.match(/^\[?r(\d+)\]?$/i);
+    if (dl) {
+      box.innerHTML = `<p class="pnote">Prendo il disco da Discogs…</p>`;
+      try { const d = await api("/api/discogs?id=" + dl[1]); fillFrom(d, !isNew); box.innerHTML = `<p class="pnote">Dati presi da Discogs: <b>${esc(d.artist)} – ${esc(d.title)}</b>. Controlla i lati e i brani.</p>`; }
+      catch (err) { box.innerHTML = `<p class="ferr">${esc(err.message)}</p>`; }
+      return;
+    }
+    box.innerHTML = `<p class="pnote">Cerco su Discogs, MusicBrainz, Deezer e iTunes…</p>`;
+    const [dg, mb, ot] = await Promise.allSettled([
+      api("/api/discogs?q=" + encodeURIComponent(q)),
+      mbSearch(q),
+      api("/api/covers?q=" + encodeURIComponent(q)),
+    ]);
+    const res = [...(dg.value || []), ...(mb.value || []), ...(ot.value || [])].filter(r => r.thumb || r.src !== "iTunes");
+    const note = dg.status === "rejected" ? `<p class="pnote">${esc(dg.reason?.message || "Discogs non disponibile")}</p>` : "";
+    const fillable = r => ["Discogs", "MusicBrainz", "Deezer"].includes(r.src);
+    box.innerHTML = note + (res.length ? res.map((r, i) => `<div class="cr">${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<img alt="">`}<b>${esc(r.title)}</b><span>${esc(r.artist)}${r.year ? " · " + esc(r.year) : ""}</span>
+      <small>${esc(r.src)}${[r.format, r.country, [r.label, r.catno].filter(Boolean).join(" ")].filter(Boolean).map(x => " · " + esc(x)).join("")}</small>
+      ${r.url ? `<button type="button" class="mini" data-cov="${i}">Usa copertina</button>` : ""}${fillable(r) ? `<button type="button" class="mini ghost" data-fill="${i}">Usa tutto</button>` : ""}</div>`).join("")
+      : `<p class="pnote">Nessun risultato. Prova con parole diverse (per esempio artista e titolo, o il numero di catalogo).</p>`);
+    box.onclick = async e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.cov) { setCover(res[+b.dataset.cov].url); toast("Copertina scelta."); }
+      if (b.dataset.fill) {
+        const r = res[+b.dataset.fill];
+        busy(b, true);
+        try {
+          const d = r.src === "Discogs" ? await api("/api/discogs?id=" + encodeURIComponent(r.id.slice(2)))
+            : r.src === "MusicBrainz" ? await mbRelease(r.id.slice(2))
+            : await api("/api/lookup?id=" + encodeURIComponent(r.id.slice(2)));
+          if (!d.cover && r.url) d.cover = r.url;
+          fillFrom(d, !isNew);
+          toast(`Dati presi da ${r.src}: controlla i lati e i brani.`);
+        } catch (err) { toast(err.message, 1); }
+        busy(b, false);
+      }
+    };
   };
   $("#eqb").onclick = search;
   // aneddoto automatico (da Wikipedia, riassunto dall'IA): da controllare prima di salvare
@@ -276,17 +293,19 @@ function editor(a) {
   };
   $("#eane").onclick = () => autoAnecdote(true);
   // codice a barre: compilo tutto, tu controlli e confermi
-  const fillFrom = d => {
-    for (const k of ["artist", "title", "year", "country", "label", "catno", "barcode", "media", "format", "discs", "genres"]) if (d[k]) f[k].value = d[k];
-    if (d.groups?.length) f.tracks.value = groupsToText(d.groups);
-    if (d.cover) setCover(d.cover);
+  const fillFrom = (d, onlyEmpty) => {
+    const put = (k, v) => { if (v && f[k] && (!onlyEmpty || !f[k].value.trim())) f[k].value = v; };
+    for (const k of ["artist", "title", "year", "country", "label", "catno", "barcode", "media", "format", "discs", "genres", "styles", "discogs"]) put(k, d[k]);
+    if (d.credits?.length) put("credits", d.credits.join(", "));
+    if (d.groups?.length && (!onlyEmpty || !f.tracks.value.trim())) f.tracks.value = groupsToText(d.groups);
+    if (d.cover && (!onlyEmpty || !f.cover.value)) setCover(d.cover);
     $("#eq").value = [d.artist, d.title].filter(Boolean).join(" ");
     autoAnecdote(false);
   };
   const byCode = async code => {
     code = String(code || "").replace(/\D/g, ""); if (!code) return;
     toast("Cerco il disco " + code + "…");
-    try { const d = await mbBarcode(code).catch(() => null) || await api("/api/barcode?code=" + code); fillFrom(d); toast(`Trovato su ${d.source}: controlla i dati e premi Aggiungi.`); f.querySelector("[name=artist]").scrollIntoView({ behavior: "smooth", block: "center" }); }
+    try { const d = await dgBarcode(code).catch(() => null) || await mbBarcode(code).catch(() => null) || await api("/api/barcode?code=" + code); fillFrom(d); toast(`Trovato su ${d.source}: controlla i dati e premi Aggiungi.`); f.querySelector("[name=artist]").scrollIntoView({ behavior: "smooth", block: "center" }); }
     catch (err) { toast(err.message, 1); if (f.barcode) f.barcode.value = code; }
   };
   if (isNew) {
@@ -307,7 +326,7 @@ function editor(a) {
     const out = { ...a };
     for (const [k] of F) out[k] = (v[k] ?? "").toString().trim();
     out.cover = v.cover.trim(); out.anecdote = v.anecdote.trim(); out.notes = v.notes.trim();
-    out.wish = v.wish ? "1" : "";
+    out.wish = v.wish ? "1" : ""; out.discogs = (v.discogs || "").trim();
     out.credits = v.credits.split(",").map(x => x.trim()).filter(Boolean);
     out.groups = textToGroups(v.tracks);
     delete out.n; delete out.updated;
@@ -321,12 +340,30 @@ function editor(a) {
 }
 // ricerca del codice a barre su MusicBrainz direttamente dal tuo dispositivo (ha i lati A/B e il n° di catalogo)
 const mediaIt = f => /vinyl|12"|7"|10"/i.test(f || "") ? "Vinile" : /cd/i.test(f || "") ? "CD" : /cassette/i.test(f || "") ? "Cassetta" : /dvd/i.test(f || "") ? "DVD" : f || "";
+const MB = "https://musicbrainz.org/ws/2/release";
+async function dgBarcode(code) {
+  const res = await api("/api/discogs?code=" + code);
+  if (!res.length) return null;
+  const pick = res.find(r => /vinyl/i.test(r.format)) || res[0];
+  return api("/api/discogs?id=" + pick.id.slice(2));
+}
 async function mbBarcode(code) {
-  const MB = "https://musicbrainz.org/ws/2/release";
   const s = await (await fetch(`${MB}/?query=barcode:${code}&fmt=json&limit=5`)).json();
   const rels = s.releases || []; if (!rels.length) return null;
   const rel = rels.find(r => (r.media || []).some(m => /vinyl/i.test(m.format || ""))) || rels[0];
-  const r = await (await fetch(`${MB}/${rel.id}?inc=artist-credits+labels+recordings+release-groups+genres&fmt=json`)).json();
+  return mbRelease(rel.id, code);
+}
+async function mbSearch(q) {
+  const s = await (await fetch(`${MB}/?query=${encodeURIComponent(q)}&fmt=json&limit=15`)).json();
+  return (s.releases || []).map(r => ({
+    src: "MusicBrainz", id: "mb" + r.id, url: "", thumb: `https://coverartarchive.org/release/${r.id}/front-250`,
+    title: r.title || "", artist: (r["artist-credit"] || []).map(a => a.name + (a.joinphrase || "")).join("").trim(),
+    year: (r.date || "").slice(0, 4), country: r.country || "", format: mediaIt((r.media || [])[0]?.format || ""),
+    label: r["label-info"]?.[0]?.label?.name || "", catno: r["label-info"]?.[0]?.["catalog-number"] || "",
+  }));
+}
+async function mbRelease(id, code = "") {
+  const r = await (await fetch(`${MB}/${id}?inc=artist-credits+labels+recordings+release-groups+genres&fmt=json`)).json();
   const media = r.media || [], groups = [];
   media.forEach((m, mi) => {
     for (const t of m.tracks || []) {
