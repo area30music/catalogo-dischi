@@ -43,6 +43,14 @@ function modal(html, cls = "") {
   m.className = "mdl"; m.id = "mdl";
   m.innerHTML = `<div class="mbox ${cls}" role="dialog" aria-modal="true">${html}</div>`;
   m.addEventListener("click", e => { if (e.target === m || e.target.closest("[data-close]")) closeModal(); });
+  m.querySelectorAll('input[type="password"]').forEach(inp => {
+    const w = document.createElement("span"); w.className = "pwwrap";
+    inp.replaceWith(w); w.append(inp);
+    const eye = document.createElement("button"); eye.type = "button"; eye.className = "pweye"; eye.textContent = "Mostra";
+    eye.setAttribute("aria-label", "Mostra la password");
+    eye.onclick = () => { const show = inp.type === "password"; inp.type = show ? "text" : "password"; eye.textContent = show ? "Nascondi" : "Mostra"; inp.focus(); };
+    w.append(eye);
+  });
   document.body.append(m);
   document.body.classList.add("noscroll");
   setTimeout(() => m.querySelector("input,textarea,button:not([data-close])")?.focus(), 50);
@@ -99,13 +107,13 @@ function drawAccount() {
   }
   const coll = me.admin && users.length > 1 ? `<h3>Collezioni (solo tu le vedi tutte)</h3><div class="opts wrap" id="collOpts">${users.map(u => `<button data-u="${esc(u.username)}" aria-pressed="${C.owner?.username === u.username}">${esc(u.name)} <small>${u.count}</small></button>`).join("")}</div>` : "";
   sec.innerHTML = `<h3>Account</h3>
-    <p class="pnote">Sei entrato come <b>${esc(me.name)}</b>${me.admin ? " · amministratore" : ""}${C.owner && !C.owner.mine ? ` · stai guardando la collezione di <b>${esc(C.owner.name)}</b>` : ""}</p>
+    <p class="pnote">Sei entrato come <b>${esc(me.name)}</b> (nome utente <b>${esc(me.username)}</b>)${me.admin ? " · amministratore" : ""}${C.owner && !C.owner.mine ? ` · stai guardando la collezione di <b>${esc(C.owner.name)}</b>` : ""}</p>
     <div class="alist">
       ${canEdit() ? `<button data-act="add">＋ Aggiungi un disco</button>
       <button data-act="covers">Trova le copertine mancanti</button>
       <button data-act="import">Importa il CSV di Music Buddy</button>` : `<button data-u-back="1">Torna alla mia collezione</button>`}
       ${me.admin ? `<button data-act="users">Profili e utenti</button>` : ""}
-      <button data-act="password">Cambia password</button>
+      <button data-act="password">🔑 Password: vedi e cambia</button>
       <button data-act="logout">Esci</button>
     </div>
     ${coll ? `<div style="margin-top:16px">${coll}</div>` : ""}`;
@@ -515,12 +523,12 @@ function importForm() {
 async function usersForm() {
   users = await api("/api/users").catch(() => users);
   const m = modal(`<h2>Profili e utenti</h2>
-    <ul class="ulist">${users.map(u => `<li><b>${esc(u.name)}</b> <span>@${esc(u.username)} · ${u.count} dischi</span>${u.username !== me.username ? `<button class="mini ghost" data-del="${esc(u.username)}">Elimina</button>` : ""}</li>`).join("")}</ul>
+    <ul class="ulist">${users.map(u => `<li><b>${esc(u.name)}</b> <span>@${esc(u.username)} · ${u.count} dischi</span>${u.username !== me.username ? `<button class="mini ghost" data-reset="${esc(u.username)}" data-name="${esc(u.name)}">Nuova password</button><button class="mini ghost" data-del="${esc(u.username)}">Elimina</button>` : ""}</li>`).join("")}</ul>
     <h3>Nuovo profilo</h3>
     <form id="uf" class="form">
       <label>Nome<input name="name" required placeholder="Tony"></label>
       <label>Nome utente<input name="username" required autocapitalize="none" placeholder="tony"></label>
-      <label>Password provvisoria<input name="password" required minlength="6" autocomplete="new-password"></label>
+      <label>Password provvisoria<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
       <p class="pnote">Dagli nome utente e password: entrando potrà cambiarla e caricare i suoi dischi.</p>
       <p class="ferr" id="uerr"></p>
       <div class="mact"><button class="btn" type="submit">Crea profilo</button><button class="btn ghost" type="button" data-close>Chiudi</button></div>
@@ -531,6 +539,7 @@ async function usersForm() {
     catch (err) { $("#uerr").textContent = err.message; }
   };
   m.querySelector(".ulist").onclick = async e => {
+    const r = e.target.closest("[data-reset]"); if (r) return resetForm(r.dataset.reset, r.dataset.name);
     const b = e.target.closest("[data-del]"); if (!b) return;
     if (!await ask(`Eliminare il profilo ${b.dataset.del} e tutti i suoi dischi?`, "Elimina", 1)) return usersForm();
     try { await api("/api/users/" + encodeURIComponent(b.dataset.del), { method: "DELETE" }); toast("Profilo eliminato."); usersForm(); }
@@ -538,15 +547,32 @@ async function usersForm() {
   };
 }
 function passwordForm() {
-  const m = modal(`<h2>Cambia password</h2><form id="pf" class="form">
+  const m = modal(`<h2>La tua password</h2>
+    <p class="pnote">Per sicurezza la password viene salvata cifrata: nemmeno il sito la conosce, quindi non si può leggere quella vecchia. Puoi però scriverla qui, vederla con "Mostra" e cambiarla quando vuoi.</p>
+    <form id="pf" class="form">
+    <label>Nome utente<input value="${esc(me?.username || "")}" readonly></label>
     <label>Password attuale<input name="old" type="password" required autocomplete="current-password"></label>
     <label>Nuova password<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
+    <p class="pnote">Almeno 6 caratteri. Se l'hai dimenticata, chiedi all'amministratore di reimpostarla.</p>
     <p class="ferr" id="perr"></p>
-    <div class="mact"><button class="btn" type="submit">Salva</button><button class="btn ghost" type="button" data-close>Annulla</button></div></form>`, "small");
+    <div class="mact"><button class="btn" type="submit">Salva la nuova password</button><button class="btn ghost" type="button" data-close>Annulla</button></div></form>`, "small");
   m.querySelector("#pf").onsubmit = async e => {
     e.preventDefault();
     try { await api("/api/password", { method: "POST", body: Object.fromEntries(new FormData(e.target)) }); closeModal(); toast("Password cambiata."); }
     catch (err) { $("#perr").textContent = err.message; }
+  };
+}
+function resetForm(username, name) {
+  const m = modal(`<h2>Nuova password per ${esc(name)}</h2>
+    <p class="pnote">Scrivi una password nuova per <b>${esc(username)}</b> e dagliela: potrà cambiarla lui entrando.</p>
+    <form id="rf" class="form">
+    <label>Nuova password<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
+    <p class="ferr" id="rerr"></p>
+    <div class="mact"><button class="btn" type="submit">Salva</button><button class="btn ghost" type="button" data-close>Annulla</button></div></form>`, "small");
+  m.querySelector("#rf").onsubmit = async e => {
+    e.preventDefault();
+    try { await api("/api/users/" + encodeURIComponent(username) + "/password", { method: "POST", body: Object.fromEntries(new FormData(e.target)) }); toast("Password di " + name + " reimpostata."); usersForm(); }
+    catch (err) { $("#rerr").textContent = err.message; }
   };
 }
 

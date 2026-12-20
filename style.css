@@ -553,3 +553,30 @@ body.kiosk .flow,body.kiosk .shelfv{min-height:100vh;display:flex;flex-direction
 body.kiosk .shelfv .shelf{margin-top:0}
 /* spazi ai lati della fila: così anche il primo e l'ultimo disco arrivano al centro (Safari ignora il padding a destra) */
 .track::before,.track::after{content:"";flex:0 0 calc(50% - var(--cw) / 2 + var(--cw) * .18)}
+.pwwrap{position:relative;display:block}
+.pwwrap input{width:100%;padding-right:96px !important}
+.pweye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.08);color:inherit;border:0;border-radius:8px;padding:7px 10px;font:600 13px/1 inherit;font-family:inherit;cursor:pointer}
+.ulist li .mini+.mini{margin-left:6px}
+/* iPad e schermi medi: intestazione compatta, così Sfoglia (con il titolo sotto) sta tutta nello schermo */
+@media (min-width:600px) and (max-width:1199px), (min-width:600px) and (max-height:820px){
+  .hero-in{padding:18px 20px 16px;gap:24px}
+  .hero h1{font-size:34px;line-height:1.05}
+  .hero h1 br{display:none}
+  .hero h1 em{margin-left:.25em}
+  .stats{gap:22px;margin-top:10px}
+  .stats b{font-size:24px}
+  .stats span{font-size:12px}
+  .modesrow{margin-top:12px;gap:8px}
+  .modesrow button,.modesrow .seg button{font-size:14px}
+  .spot{width:min(100%,460px)}
+  .spot .rec{width:30%}
+  .spot .txt{padding:4px 0;margin-left:max(54px,15%)}
+  .spot h2{font-size:18px}
+  .spot p{font-size:13px}
+  .spot .q{font-size:14px;-webkit-line-clamp:3;margin-top:6px}
+  .viewbar{padding-top:10px}
+  .now{min-height:0}
+  .now h2{font-size:22px}
+  .now p{font-size:14px}
+  .flow{padding-bottom:16px}
+}

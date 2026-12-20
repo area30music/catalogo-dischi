@@ -281,6 +281,21 @@ export default {
         try { const u = await createUser(env, { username: b.username, name: b.name, password: b.password, admin: false }); return json({ ok: true, user: u }); }
         catch (e) { return err(e.message); }
       }
+      // l'amministratore reimposta la password di un altro profilo (se l'ha dimenticata)
+      if (p.startsWith("/api/users/") && p.endsWith("/password") && req.method === "POST") {
+        if (!me.admin) return err("Solo l'amministratore può reimpostare le password.", 403);
+        const who = cleanUser(decodeURIComponent(p.slice(11, -9)));
+        const b = await body();
+        if ((b.password || "").length < 6) return err("La nuova password deve avere almeno 6 caratteri.");
+        const u = await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(who).first();
+        if (!u) return err("Profilo non trovato.", 404);
+        const salt = randomHex(16);
+        await env.DB.batch([
+          env.DB.prepare("UPDATE users SET pass_hash = ?, salt = ? WHERE id = ?").bind(await hashPassword(b.password, salt), salt, u.id),
+          env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token != ?").bind(u.id, me.token),
+        ]);
+        return json({ ok: true });
+      }
       if (p.startsWith("/api/users/") && req.method === "DELETE") {
         if (!me.admin) return err("Solo l'amministratore può eliminare profili.", 403);
         const who = cleanUser(decodeURIComponent(p.slice(11)));

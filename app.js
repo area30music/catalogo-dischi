@@ -85,7 +85,20 @@ function drawFlow() {
   t.innerHTML = cur.map((a,i) => `<button class="fl" data-i="${i}" data-id="${esc(a.id)}" aria-label="${esc(a.artist+' – '+a.title)}">${rec(a)}<div class="refl" aria-hidden="true"><div class="sleeve">${img(a)}</div></div></button>`).join("");
   $("#scrub").max = Math.max(0, cur.length - 1);
   flowIdx = Math.min(flowIdx, Math.max(0, cur.length - 1));
-  requestAnimationFrame(() => { goFlow(flowIdx, false); shape(); });
+  $("#now").innerHTML = "";   // così il titolo sotto si aggiorna sempre con i dischi nuovi
+  requestAnimationFrame(() => { fitFlow(); goFlow(flowIdx, false); shape(); });
+}
+// copertine di Sfoglia grandi quanto basta perché, all'apertura, si veda tutto fino al titolo sotto
+function fitFlow() {
+  const t = $("#track"), info = $("#flow .flowinfo"); if (!t || $("#flow").hidden || document.body.classList.contains("kiosk")) return;
+  t.style.removeProperty("--cw");
+  const cw0 = t.children[0] ? t.children[0].offsetWidth : 0; if (!cw0) return;
+  const top = t.getBoundingClientRect().top + scrollY;
+  const extra = t.offsetHeight - cw0;              // spazio sopra/sotto la copertina (riflesso, margini)
+  const room = innerHeight - top - extra - Math.max(info ? info.offsetHeight : 0, 84) - 14;
+  if (top > innerHeight * .75) return;             // pagina troppo bassa: lascia la misura normale
+  const cw = Math.max(150, Math.min(cw0, Math.floor(room)));
+  if (cw < cw0) t.style.setProperty("--cw", cw + "px");
 }
 function goFlow(i, smooth = true) {
   const el = $("#track").children[i]; if (!el) return;
@@ -487,7 +500,7 @@ $("#track").onkeydown = e => {
   if (e.key === "Enter" && cur[flowIdx]) location.hash = cur[flowIdx].id;
 };
 addEventListener("keydown", e => { if (view === "flow" && $("#pull").hidden && !$("#flow").hidden && document.activeElement.tagName !== "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); (e.key === "ArrowLeft" ? $("#prev") : $("#next")).click(); } });
-addEventListener("resize", () => { if (view === "flow") { goFlow(flowIdx, false); shape(); } });
+addEventListener("resize", () => { if (view === "flow") { fitFlow(); goFlow(flowIdx, false); shape(); } });
 $("#vShelf").onclick = () => setView("shelf");
 $("#sprev").onclick = () => focusShelf(Math.round(SH.ft) - 1);
 $("#snext").onclick = () => focusShelf(Math.round(SH.ft) + 1);
