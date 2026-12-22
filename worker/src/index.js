@@ -327,8 +327,16 @@ export default {
         if (who !== me.username && !me.admin) return err("Puoi vedere solo la tua collezione.", 403);
         const u = await env.DB.prepare("SELECT id, username, name FROM users WHERE username = ?").bind(who).first();
         if (!u) return err("Profilo non trovato.", 404);
+        const now = Date.now();
+        // ?since=…: mando solo i dischi cambiati da quel momento, più l'elenco di tutti gli id (per sapere quali sono stati tolti)
+        const since = Number(url.searchParams.get("since") || 0);
+        if (since > 0) {
+          const ch = await env.DB.prepare("SELECT id, data, updated FROM albums WHERE user_id = ? AND updated > ?").bind(u.id, since - 5000).all();
+          const ids = await env.DB.prepare("SELECT id FROM albums WHERE user_id = ?").bind(u.id).all();
+          return json({ user: { username: u.username, name: u.name }, now, delta: true, albums: ch.results.map(x => ({ ...JSON.parse(x.data), id: x.id, updated: x.updated })), ids: ids.results.map(x => x.id) });
+        }
         const r = await env.DB.prepare("SELECT id, data, updated FROM albums WHERE user_id = ?").bind(u.id).all();
-        return json({ user: { username: u.username, name: u.name }, albums: r.results.map(x => ({ ...JSON.parse(x.data), id: x.id, updated: x.updated })) });
+        return json({ user: { username: u.username, name: u.name }, now, albums: r.results.map(x => ({ ...JSON.parse(x.data), id: x.id, updated: x.updated })) });
       }
       if (p === "/api/logout" && req.method === "POST") {
         await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(me.token).run();

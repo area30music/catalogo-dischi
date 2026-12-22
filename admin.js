@@ -7,6 +7,17 @@ const C = window.CAT;
 if (!C) throw new Error("app.js non caricato: ricarica la pagina");
 const $ = C.$, esc = C.esc;
 const ls = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+// copia della collezione sul dispositivo (IndexedDB: nessun limite di 5 MB come il localStorage)
+const idb = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => { try { const r = indexedDB.open("catalogo-dischi", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }));
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction("kv", mode); const q = fn(t.objectStore("kv")); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
+  return {
+    get: k => tx("readonly", s => s.get(k)).catch(() => ls.get(k)),
+    set: (k, v) => tx("readwrite", s => v == null ? s.delete(k) : s.put(v, k)).then(() => { try { localStorage.removeItem(k); } catch {} }).catch(() => ls.set(k, v)),
+  };
+})();
+const stripN = arr => arr.map(({ n, ...a }) => a);
 
 let token = ls.get("sessione");
 let me = ls.get("utente");
@@ -77,16 +88,26 @@ async function loadCollection(username) {
   guestMode(false);
   username = username || me.username;
   try {
-    const r = await api("/api/albums" + (username !== me.username ? "?u=" + encodeURIComponent(username) : ""));
+    const prevOwner = C.owner?.username, key = "cache_" + username, cached = await idb.get(key), since = await idb.get("sync_" + username);
+    const useDelta = cached && cached.length && since;
+    const r = await api("/api/albums" + "?u=" + encodeURIComponent(username) + (useDelta ? "&since=" + since : ""));
     C.owner = { ...r.user, mine: me.username === r.user.username };
     ls.set("collezione", r.user.username); ls.set("nome_" + r.user.username, r.user.name);
-    const fresh = JSON.stringify(r.albums.map(a => [a.id, a.updated])), prev = JSON.stringify((ls.get("cache_" + r.user.username) || []).map(a => [a.id, a.updated]));
-    if (!(fresh === prev && C.D.length === r.albums.length && C.D.length)) C.setData(r.albums);
-    ls.set("cache_" + r.user.username, r.albums);
+    let albums = r.albums, changed = true;
+    if (r.delta) {
+      // unisco: tengo la copia salvata, aggiorno i dischi cambiati, tolgo quelli cancellati
+      const keep = new Set(r.ids), map = new Map(cached.filter(a => keep.has(a.id)).map(a => [a.id, a]));
+      for (const a of r.albums) map.set(a.id, a);
+      albums = [...map.values()];
+      changed = r.albums.length > 0 || albums.length !== cached.length;
+    }
+    if (changed || !C.D.length || prevOwner !== username) C.setData(albums);
+    if (changed || !useDelta) idb.set(key, stripN(albums));
+    if (r.now) idb.set("sync_" + username, r.now);
     online = true;
   } catch (e) {
     if (!me) return guestMode(true);
-    const cached = ls.get("cache_" + username);
+    const cached = await idb.get("cache_" + username);
     if (cached) { C.owner = { username, name: ls.get("nome_" + username) || username, mine: username === me.username }; C.setData(cached); }
   }
   drawAccount(); drawAddButton();
@@ -160,7 +181,7 @@ function loginForm(setup) {
 }
 async function logout() {
   try { await api("/api/logout", { method: "POST" }); } catch {}
-  if (me) { ls.set("cache_" + me.username, null); for (const u of users) ls.set("cache_" + u.username, null); }
+  if (me) for (const u of [me, ...users]) { idb.set("cache_" + u.username, null); idb.set("sync_" + u.username, null); }
   token = null; me = null; users = []; ls.set("sessione", null); ls.set("utente", null); ls.set("collezione", null);
   $("#panel").hidden || $("#closeP").click();
   guestMode(true); drawAccount(); drawAddButton(); toast("Sei uscito.");
@@ -356,6 +377,8 @@ function editor(a) {
     out.wish = v.wish ? "1" : ""; out.discogs = (v.discogs || "").trim();
     out.credits = v.credits.split(",").map(x => x.trim()).filter(Boolean);
     out.groups = textToGroups(v.tracks);
+    // sistemato: se ora ha i dati (Discogs o brani), tolgo l'avviso "da controllare"
+    if ((out.discogs || out.groups?.length) && /da controllare/i.test(out.notes || "")) out.notes = out.notes.replace(/Non trovato su Discogs: da controllare\.\s*Riga originale:.*?(?=\s*Lista:|$)/i, "").replace(/da controllare\.?/ig, "").trim();
     delete out.n; delete out.updated;
     try {
       const saved = isNew ? await api("/api/albums", { method: "POST", body: out }) : await api("/api/albums/" + encodeURIComponent(a.id), { method: "PUT", body: out });
@@ -507,7 +530,7 @@ async function scanBarcode(done) {
 
 function commit(arr) {
   C.setData(arr);
-  if (C.owner) { ls.set("cache_" + C.owner.username, C.D); const u = users.find(u => u.username === C.owner.username); if (u) u.count = C.D.length; }
+  if (C.owner) { idb.set("cache_" + C.owner.username, stripN(C.D)); const u = users.find(u => u.username === C.owner.username); if (u) u.count = C.D.length; }
   C.rerenderShelf(); drawAccount();
 }
 
@@ -729,15 +752,17 @@ C.refresh = () => { if (!API || !C.owner || $("#mdl") || Date.now() - lastRefres
 
 // ---------- avvio ----------
 // mostro subito l'ultima copia salvata (solo se hai fatto l'accesso), così la pagina non "salta"
-{
+const shown = (async () => {
   if (API && token && me) {
-    const last = ls.get("collezione") || me.username, cached = ls.get("cache_" + last);
+    const last = ls.get("collezione") || me.username;
     guestMode(false);
-    if (cached) { C.owner = { username: last, name: ls.get("nome_" + last) || last, mine: me.username === last }; C.setData(cached); }
+    const cached = await idb.get("cache_" + last);
+    if (cached && cached.length) { C.owner = { username: last, name: ls.get("nome_" + last) || last, mine: me.username === last }; C.setData(cached); }
   } else if (API) guestMode(true);
   drawAddButton();
-}
+})();
 (async () => {
+  await shown;
   drawAccount();
   if (!API) return;
   if (!token) return guestMode(true);

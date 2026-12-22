@@ -47,7 +47,16 @@ refreshMeta();
 // generi
 let genre = "";
 let genres = [];
-const drawChips = () => (genres = [...new Set(D.filter(a => !!a.wish === (mode === "wish")).flatMap(a => (a.genres||"").split(", ").filter(Boolean)))].sort(), $("#chips").innerHTML = ["", ...genres].map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g===genre}">${g?esc(g):"Tutti"}</button>`).join(""));
+// dischi da controllare: quelli caricati da una lista che non sono stati trovati con sicurezza
+const toCheck = a => /da controllare/i.test(a.notes || "");
+const CHECK = "\u0001check";
+const drawChips = () => {
+  genres = [...new Set(D.filter(a => !!a.wish === (mode === "wish")).flatMap(a => (a.genres||"").split(", ").filter(Boolean)))].sort();
+  const nc = D.filter(a => !!a.wish === (mode === "wish") && toCheck(a)).length;
+  if (genre === CHECK && !nc) genre = "";
+  $("#chips").innerHTML = (nc ? `<button class="chip warn" data-g="${CHECK}" aria-pressed="${genre === CHECK}">⚠ Da controllare (${nc})</button>` : "") +
+    ["", ...genres].map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g===genre}">${g?esc(g):"Tutti"}</button>`).join("");
+};
 drawChips();
 $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return; genre = c.dataset.g; drawChips(); list(); };
 
@@ -353,7 +362,7 @@ function setView(v) {
 
 function list() {
   const q = $("#q").value.trim().toLowerCase(), s = $("#sort").value;
-  let r = D.filter(a => !!a.wish === (mode === "wish") && (!genre || a.genres.includes(genre)) &&
+  let r = D.filter(a => !!a.wish === (mode === "wish") && (!genre || (genre === CHECK ? toCheck(a) : a.genres.includes(genre))) &&
     (!q || (a.artist+" "+a.title+" "+a.groups.map(x=>x.tracks.map(t=>t[1]).join(" ")).join(" ")).toLowerCase().includes(q)));
   if (s === "year") r = [...r].sort((a,b)=>(a.year||"9999").localeCompare(b.year||"9999"));
   if (s === "added") r = [...r].sort((a,b)=>b.added.localeCompare(a.added));
@@ -639,7 +648,7 @@ function setData(arr) {
   arr.sort((a, b) => (a.artist||"").localeCompare(b.artist||"", "it", { sensitivity: "base" }) || (a.year||"9999").localeCompare(b.year||"9999") || (a.title||"").localeCompare(b.title||"", "it"));
   D.length = 0;
   arr.forEach((a, i) => { a.n = i + 1; a.groups ||= []; a.credits ||= []; for (const k of ["genres","styles","year","media","format","discs","label","catno","barcode","country","cover","anecdote","added","discogs"]) a[k] ??= ""; D.push(a); });
-  if (genre && !D.some(a => a.genres.includes(genre))) genre = "";
+  if (genre && genre !== CHECK && !D.some(a => a.genres.includes(genre))) genre = "";
   refreshMeta(); drawChips(); list();
   if (location.hash.length > 1 && !$("#pull").hidden) pullOut(D.find(x => x.id === decodeURIComponent(location.hash.slice(1))));
 }

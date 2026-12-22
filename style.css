@@ -601,3 +601,5 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .crrec{display:block;font:700 11px/1.2 Archivo,sans-serif;font-style:normal;letter-spacing:.04em;text-transform:uppercase;color:var(--gold);margin-bottom:6px}
 .fcimg.old{opacity:.75}
 .fcl.imp .fc{grid-template-columns:auto 56px 72px minmax(0,1fr)}
+.chip.warn{border-color:#e9b949;color:#e9b949}
+.chip.warn[aria-pressed=true]{background:#e9b949;color:#141210}
