@@ -90,6 +90,9 @@ function drawFlow() {
   setTimeout(() => { if (view === "flow") { fitFlow(); goFlow(flowIdx, false); shape(); } }, 800);  // dopo che la parte in alto ha preso la sua misura
 }
 // copertine di Sfoglia grandi quanto basta perché, all'apertura, si veda tutto fino al titolo sotto
+// aperto come web app (dalla schermata Home): niente barre di Safari, quindi c'è più spazio
+const isPWA = () => (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+if (isPWA()) document.documentElement.classList.add("pwa");
 function fitFlow() {
   const t = $("#track"), info = $("#flow .flowinfo"); if (!t || $("#flow").hidden || document.body.classList.contains("kiosk")) return;
   t.style.removeProperty("--cw");
@@ -97,8 +100,10 @@ function fitFlow() {
   const top = t.getBoundingClientRect().top + scrollY;
   const extra = t.offsetHeight - cw0;              // spazio sopra/sotto la copertina (riflesso, margini)
   const room = innerHeight - top - extra - Math.max(info ? info.offsetHeight : 0, 84) - 14;
-  const cw = Math.max(140, Math.min(cw0, Math.floor(room)));
-  if (cw < cw0) t.style.setProperty("--cw", cw + "px");
+  // si rimpicciolisce se non c'è posto, e si allarga (fino a un limite) se avanza spazio
+  const max = Math.max(cw0, Math.min(480, Math.round(innerWidth * .42)));
+  const cw = Math.max(140, Math.min(max, Math.floor(room)));
+  if (cw !== cw0) t.style.setProperty("--cw", cw + "px");
 }
 function goFlow(i, smooth = true) {
   const el = $("#track").children[i]; if (!el) return;
