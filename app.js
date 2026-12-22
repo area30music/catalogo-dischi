@@ -375,6 +375,8 @@ function reveal() {
 }
 
 // una pagina A4
+// lettera dell'artista: serve da segnalibro nel raccoglitore (i numeri cambierebbero a ogni disco nuovo)
+const initial = a => { const s = (a.artist || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/^(the|i|il|la|le|gli|lo)\s+/i, "").trim(); const c = s.charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : "#"; };
 function page(a) {
   const n = ntr(a);
   const cls = (n > 60 ? " xdense" : n > 26 ? " dense" : n <= 14 ? " airy" : "") + (a.title.length > 34 ? " long" : "");
@@ -388,7 +390,7 @@ function page(a) {
   };
   return `<article class="page${cls}" style="${col(a)}">
     <div class="band">
-      <span class="num">N° ${num(a.n)}</span>
+      <span class="num">${esc(initial(a))}</span>
       <p class="artist">${esc(a.artist)}</p>
       <h2>${esc(a.title)}</h2>
     </div>
@@ -456,48 +458,115 @@ function pdfMsg(t, done) {
   let b = document.getElementById("pdfbar");
   if (!b) { b = document.createElement("div"); b.id = "pdfbar"; document.body.append(b); }
   b.textContent = t; b.className = "on";
-  clearTimeout(b._h); if (done) b._h = setTimeout(() => b.className = "", 5000);
+  clearTimeout(b._h); if (done) b._h = setTimeout(() => b.className = "", 6000);
 }
-async function printPages(arr, full, name) {
-  if (pdfBusy || !arr.length) return;
-  pdfBusy = true; openP(false);
+// impronta di un disco: se cambia qualcosa che si vede sulla pagina, la pagina va rifatta
+const PAGE_V = "p3";
+function pageHash(a) {
+  const s = PAGE_V + JSON.stringify([a.artist, a.title, a.year, a.country, a.media, a.format, a.discs, a.genres, a.styles, a.label, a.catno, a.barcode, a.cover, a.anecdote, a.credits, a.groups, a.discogs]);
+  let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36) + s.length.toString(36);
+}
+const canCache = () => !!(window.CAT?.owner?.mine && window.CAT?.api);
+const coverPage = arr => `<article class="page cover-page"><div class="big"><div class="disc" style="--lbl:#ff5a36;position:relative"></div></div><div></div><div><h1>Catalogo<br><em>dischi</em></h1><p>${arr.length} dischi · ${new Set(arr.map(x => x.artist)).size} artisti · aggiornato al ${new Date().toLocaleDateString("it-IT")}</p></div></article>`;
+const indexPage = arr => { let last = ""; return `<article class="page index-page"><h2>Indice</h2><ol>${arr.map(a => { const l = initial(a), show = l !== last; last = l; return `<li><span>${show ? esc(l) : ""}</span><div><b>${esc(a.artist)}</b> — ${esc(a.title)}</div></li>`; }).join("")}</ol></article>`; };
+// prepara le pagine nascoste, pronte da fotografare
+async function stagePages(html, albumsFit) {
+  const pr = $("#print");
+  pr.innerHTML = html.replace(/ onerror="[^"]*"/g, "");
+  pr.classList.add("measure", "pdfing");
+  const imgs = [...pr.querySelectorAll("img")];
+  imgs.forEach(i => { i.removeAttribute("onerror"); i.loading = "eager"; i.crossOrigin = "anonymous"; i.src = viaProxy(i.getAttribute("src")); });
+  await Promise.all([document.fonts?.ready, ...imgs.map(i => i.complete ? 0 : new Promise(r => { i.addEventListener("load", r); i.addEventListener("error", () => { try { window.coverFail(i); } catch { i.style.visibility = "hidden"; } r(); }); }))]);
+  const idx = pr.querySelector(".index-page"); if (idx) paginateIndex(idx);
+  if (albumsFit) pr.querySelectorAll(".page:not(.cover-page):not(.index-page)").forEach(fit);
+  return [...pr.querySelectorAll(".page")];
+}
+function unstage() { const pr = $("#print"); pr.classList.remove("measure", "pdfing"); pr.innerHTML = ""; }
+async function shoot(el) {
+  const c = await window.html2canvas(el, { scale: Math.min(2, Math.max(1.5, devicePixelRatio || 1)), useCORS: true, logging: false,
+    onclone: d => { try { d.defaultView.coverFail = () => {}; d.querySelectorAll("[onerror]").forEach(x => x.removeAttribute("onerror")); } catch {} },
+    backgroundColor: getComputedStyle(el).backgroundColor || "#fbf8f3" });
+  const u = c.toDataURL("image/jpeg", .86); c.width = c.height = 0; return u;
+}
+const blobToURL = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+async function cachedPage(id) {
+  const api = (window.CATALOGO_API || "").replace(/\/+$/, "");
+  const tok = (() => { try { return JSON.parse(localStorage.getItem("sessione")); } catch { return null; } })();
+  const r = await fetch(api + "/api/pages/" + encodeURIComponent(id), { headers: tok ? { Authorization: "Bearer " + tok } : {} });
+  if (!r.ok) return null;
+  return blobToURL(await r.blob());
+}
+// pagina di un disco: dall'archivio se è già pronta, altrimenti la creo e la salvo sul server
+async function albumImage(a, cache) {
+  const h = pageHash(a);
+  if (cache && cache[a.id]?.hash === h) { const u = await cachedPage(a.id).catch(() => null); if (u) return { u, h }; }
+  const [el] = await stagePages(page(a), true);
+  const u = await shoot(el); unstage();
+  if (canCache()) window.CAT.api("/api/pages/" + encodeURIComponent(a.id), { method: "PUT", body: { hash: h, jpg: u } }).then(() => { if (cache) cache[a.id] = { hash: h, printed: cache[a.id]?.printed || "" }; }).catch(() => {});
+  return { u, h };
+}
+async function pageCache() {
+  if (!canCache()) return null;
+  try { const m = {}; for (const r of await window.CAT.api("/api/pages")) m[r.id] = r; return m; } catch { return null; }
+}
+// what: "all" (copertina, indice e tutti i dischi) · "sel" (dischi indicati) · "new" (solo pagine nuove o cambiate) · "index" (copertina e indice)
+async function printPages(arr, what, name) {
+  if (typeof what === "boolean") what = what ? "all" : "sel";
+  if (pdfBusy) return;
+  pdfBusy = true; try { openP(false); } catch {}
   pdfMsg("Preparo il PDF…");
   try {
     await getPdfLibs();
-    const cover = full ? `<article class="page cover-page"><div class="big"><div class="disc" style="--lbl:#ff5a36;position:relative"></div></div><div></div><div><h1>Catalogo<br><em>dischi</em></h1><p>${arr.length} dischi · ${new Set(arr.map(x => x.artist)).size} artisti · aggiornato al ${new Date().toLocaleDateString("it-IT")}</p></div></article>` : "";
-    const idx = full ? `<article class="page index-page"><h2>Indice</h2><ol>${arr.map(a=>`<li><span>${num(a.n)}</span><div><b>${esc(a.artist)}</b> — ${esc(a.title)}</div></li>`).join("")}</ol></article>` : "";
-    const pr = $("#print");
-    pr.innerHTML = cover + idx + arr.map(page).join("");
-    pr.classList.add("measure", "pdfing");
-    const imgs = [...pr.querySelectorAll("img")];
-    imgs.forEach(i => { i.removeAttribute("onerror"); i.loading = "eager"; i.crossOrigin = "anonymous"; i.src = viaProxy(i.getAttribute("src")); });
-    await Promise.all([document.fonts?.ready, ...imgs.map(i => i.complete ? 0 : new Promise(r => { i.addEventListener("load", r); i.addEventListener("error", () => { try { window.coverFail(i); } catch { i.style.visibility = "hidden"; } r(); }); }))]);
-    if (full) paginateIndex(pr.querySelector(".index-page"));
-    pr.querySelectorAll(".page:not(.cover-page):not(.index-page)").forEach(fit);
-    const pages = [...pr.querySelectorAll(".page")];
+    const cache = await pageCache();
+    let albums = what === "index" ? [] : arr;
+    if (what === "new") {
+      if (!cache) throw new Error("serve essere entrati con il proprio account.");
+      albums = arr.filter(a => cache[a.id]?.printed !== pageHash(a));
+      if (!albums.length) { pdfMsg("Nessuna pagina nuova da stampare: il raccoglitore è aggiornato.", true); pdfBusy = false; return; }
+    }
     const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true });
-    const scale = Math.min(2, Math.max(1.4, (window.devicePixelRatio || 1)));
-    for (let i = 0; i < pages.length; i++) {
-      pdfMsg(`Creo il PDF: pagina ${i + 1} di ${pages.length}…`);
-      const c = await window.html2canvas(pages[i], { scale, useCORS: true, onclone: d => { try { d.defaultView.coverFail = () => {}; d.querySelectorAll("[onerror]").forEach(x => x.removeAttribute("onerror")); } catch {} }, backgroundColor: getComputedStyle(pages[i]).backgroundColor || "#fbf8f3", logging: false });
-      if (i) pdf.addPage();
-      pdf.addImage(c.toDataURL("image/jpeg", .86), "JPEG", 0, 0, 210, 297, undefined, "FAST");
-      c.width = c.height = 0;
+    let count = 0;
+    const add = u => { if (count++) pdf.addPage(); pdf.addImage(u, "JPEG", 0, 0, 210, 297, undefined, "FAST"); };
+    if (what === "all" || what === "index") {
+      const els = await stagePages(coverPage(coll()) + indexPage(coll()), false);
+      for (const el of els) { pdfMsg(`Creo copertina e indice…`); add(await shoot(el)); }
+      unstage();
+    }
+    const done = [];
+    for (let i = 0; i < albums.length; i++) {
+      pdfMsg(`Creo il PDF: disco ${i + 1} di ${albums.length}…`);
+      const { u, h } = await albumImage(albums[i], cache);
+      add(u); done.push({ id: albums[i].id, hash: h });
       await new Promise(r => setTimeout(r, 0));
     }
-    const file = (name || (full ? "Catalogo dischi" : "Catalogo dischi - selezione")) + " " + new Date().toISOString().slice(0, 10) + ".pdf";
+    const day = new Date().toISOString().slice(0, 10);
+    const file = (name || { all: "Catalogo dischi", sel: "Catalogo dischi - selezione", new: "Pagine nuove", index: "Indice aggiornato" }[what]) + " " + day + ".pdf";
     pdf.save(file);
+    // le pagine messe in un PDF completo o "nuove" le considero stampate (per il raccoglitore)
+    if ((what === "all" || what === "new") && canCache() && done.length) window.CAT.api("/api/pages-printed", { method: "POST", body: { items: done } }).catch(() => {});
     pdfMsg("PDF pronto: " + file, true);
   } catch (e) { pdfMsg("Non sono riuscito a creare il PDF: " + e.message, true); }
-  $("#print").classList.remove("measure", "pdfing"); $("#print").innerHTML = "";
+  unstage();
   pdfBusy = false;
+}
+// dopo aver salvato un disco preparo subito la sua pagina e la metto sul server
+let bgQ = Promise.resolve();
+function preparePage(a) {
+  if (!a || a.wish || !canCache()) return;
+  bgQ = bgQ.then(async () => {
+    if (pdfBusy) return;
+    try { await getPdfLibs(); const full = D.find(x => x.id === a.id) || a; await albumImage(full, null); } catch {}
+  });
 }
 window.printPages = printPages; window.fitPage = fit;
 
 $("#q").oninput = $("#sort").onchange = list;
 $("#grid").onclick = e => { const c = e.target.closest(".card"); if (c) location.hash = c.dataset.id; };
 $("#home").onclick = () => { location.hash = ""; };
-$("#printAll").onclick = () => printPages(coll(), true);
+$("#printAll").onclick = () => printPages(coll(), "all");
+$("#printNew").onclick = () => printPages(coll(), "new");
+$("#printIdx").onclick = () => printPages(coll(), "index");
 addEventListener("hashchange", () => location.hash.length > 1 ? show(decodeURIComponent(location.hash.slice(1))) : home());
 $("#printFilt").onclick = () => { if (!cur.length) return; printPages(cur, mode === "coll" && cur.length === coll().length); };
 $("#vGrid").onclick = () => setView("grid");
@@ -572,7 +641,7 @@ function setData(arr) {
   refreshMeta(); drawChips(); list();
   if (location.hash.length > 1 && !$("#pull").hidden) pullOut(D.find(x => x.id === decodeURIComponent(location.hash.slice(1))));
 }
-window.CAT = Object.assign(window.CAT || {}, { D, ORIG, setData, list, show, close: () => !$("#pull").hidden && closePull(), esc, img, rec, col, num, mmss, tot, $, rerenderShelf: () => view === "shelf" && drawShelf() });
+window.CAT = Object.assign(window.CAT || {}, { preparePage, D, ORIG, setData, list, show, close: () => !$("#pull").hidden && closePull(), esc, img, rec, col, num, mmss, tot, $, rerenderShelf: () => view === "shelf" && drawShelf() });
 Object.defineProperty(window.CAT, "mode", { get: () => mode, configurable: true });
 Object.defineProperty(window.CAT, "view", { get: () => view, configurable: true });
 Object.defineProperty(window.CAT, "all", { get: () => D, configurable: true });

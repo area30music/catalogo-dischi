@@ -400,6 +400,36 @@ export default {
         }
         if (req.method === "DELETE") {
           await env.DB.prepare("DELETE FROM albums WHERE user_id = ? AND id = ?").bind(me.id, id).run();
+          await env.DB.prepare("DELETE FROM pages WHERE user_id = ? AND album_id = ?").bind(me.id, id).run();
+          return json({ ok: true });
+        }
+      }
+      // ---- pagine A4 già pronte (archivio sul server): così il PDF non va rifatto ogni volta ----
+      if (p === "/api/pages" && req.method === "GET") {
+        const r = await env.DB.prepare("SELECT album_id AS id, hash, printed FROM pages WHERE user_id = ?").bind(me.id).all();
+        return json(r.results);
+      }
+      if (p === "/api/pages-printed" && req.method === "POST") {
+        const b = await body();
+        const items = Array.isArray(b.items) ? b.items.slice(0, 5000) : [];
+        const st = items.map(i => env.DB.prepare("UPDATE pages SET printed = ? WHERE user_id = ? AND album_id = ?").bind(String(i.hash || "").slice(0, 40), me.id, String(i.id || "").slice(0, 200)));
+        for (let k = 0; k < st.length; k += 50) await env.DB.batch(st.slice(k, k + 50));
+        return json({ ok: true });
+      }
+      if (p.startsWith("/api/pages/")) {
+        const id = decodeURIComponent(p.slice(11));
+        if (req.method === "GET") {
+          const r = await env.DB.prepare("SELECT jpg FROM pages WHERE user_id = ? AND album_id = ?").bind(me.id, id).first();
+          if (!r) return err("Pagina non ancora pronta.", 404);
+          return new Response(new Uint8Array(r.jpg), { headers: { "Content-Type": "image/jpeg", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" } });
+        }
+        if (req.method === "PUT") {
+          const b = await body();
+          const m = /^data:image\/jpeg;base64,(.+)$/.exec(b.jpg || "");
+          if (!m || m[1].length > 2600000) return err("Immagine della pagina non valida.");
+          const bin = Uint8Array.from(atob(m[1]), c => c.charCodeAt(0));
+          await env.DB.prepare("INSERT INTO pages (user_id, album_id, hash, jpg, printed) VALUES (?, ?, ?, ?, '') ON CONFLICT(user_id, album_id) DO UPDATE SET hash = excluded.hash, jpg = excluded.jpg")
+            .bind(me.id, id, String(b.hash || "").slice(0, 40), bin).run();
           return json({ ok: true });
         }
       }

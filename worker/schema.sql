@@ -20,3 +20,11 @@ CREATE TABLE IF NOT EXISTS albums (
   PRIMARY KEY (user_id, id)
 );
 CREATE INDEX IF NOT EXISTS albums_user ON albums(user_id);
+CREATE TABLE IF NOT EXISTS pages (
+  user_id INTEGER NOT NULL,
+  album_id TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  jpg BLOB NOT NULL,
+  printed TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (user_id, album_id)
+);

@@ -14,6 +14,7 @@ let users = [];
 let status = { needsSetup: false };
 let online = false;
 C.owner = null;
+C.api = (p, o) => api(p, o);
 
 const canEdit = () => !!(me && C.owner && C.owner.username === me.username);
 
@@ -334,6 +335,7 @@ function editor(a) {
       const saved = isNew ? await api("/api/albums", { method: "POST", body: out }) : await api("/api/albums/" + encodeURIComponent(a.id), { method: "PUT", body: out });
       commit(isNew ? [...C.D, saved] : C.D.map(x => x.id === a.id ? saved : x));
       closeModal(); toast(isNew ? "Disco aggiunto!" : "Modifiche salvate.");
+      setTimeout(() => C.preparePage?.(saved), 1500);  // la pagina A4 si prepara da sola, in sottofondo
       C.show(saved.id);
     } catch (err) { $("#eerr").textContent = err.message; busy(btn, false); }
   };

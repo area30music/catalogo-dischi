@@ -10,11 +10,11 @@
 // se qualcosa va storto lo mostro in basso, così si può fotografare e sistemare
 window.addEventListener("error", function (e) { try { var d = document.getElementById("jserr") || document.body.appendChild(Object.assign(document.createElement("div"), { id: "jserr" })); var line = document.createElement("div"); line.textContent = "Errore: " + (e.message || e) + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""); d.appendChild(line); d.onclick = function () { d.remove(); }; } catch (x) {} });
 </script>
-<script>window.APP_VERSION = 37;</script>
+<script>window.APP_VERSION = 38;</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-512.png">
-<link rel="stylesheet" href="style.css?v=37">
+<link rel="stylesheet" href="style.css?v=38">
 </head>
 <body>
 <header>
@@ -97,8 +97,8 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
   <section><h3>Invita qualcuno</h3><p class="pnote">Manda il link giusto del sito (anche su WhatsApp): chi lo apre può crearsi il suo account e la sua collezione privata.</p><button class="btn" id="shareApp" style="width:100%;justify-content:center">Condividi il link del sito</button></section>
   <section><h3>La collezione</h3><div class="alist"><button id="openStats">Statistiche</button><button id="openRand">Cosa ascolto stasera? (un disco a caso)</button></div></section>
   <section><h3>Catalogo in PDF</h3>
-    <div class="alist"><button id="printAll">Scarica il PDF di tutto il catalogo (copertina, indice e una pagina A4 per disco)</button><button id="printFilt">Scarica il PDF solo dei dischi che vedi adesso (ricerca e genere)</button></div>
-    <p class="pnote" style="margin-top:8px">Il file si salva sul dispositivo: poi lo sposti, lo mandi o lo stampi dove vuoi. Con tanti dischi ci vuole un minuto.</p></section>
+    <div class="alist"><button id="printAll">Scarica il PDF di tutto il catalogo (copertina, indice e una pagina A4 per disco)</button><button id="printNew">Solo le pagine nuove o cambiate dall'ultima volta (per il raccoglitore)</button><button id="printIdx">Solo copertina e indice aggiornati</button><button id="printFilt">Solo i dischi che vedi adesso (ricerca e genere)</button></div>
+    <p class="pnote" style="margin-top:8px">Le pagine dei dischi restano salvate sul server: la prima volta ci vuole un po', poi il PDF si crea molto più in fretta. Quando aggiungi o modifichi un disco, la sua pagina si prepara da sola. Le pagine sono in ordine alfabetico con la lettera dell'artista in alto, così le nuove si infilano al loro posto nel raccoglitore.</p></section>
   <section><h3>Modalità vetrina</h3>
     <p class="pnote">I dischi scorrono da soli, lentamente, nella vista che stai usando. Ideale per un iPad accanto al giradischi. Tocca lo schermo per uscire.</p>
     <div class="opts" data-k="kspeed"><button data-v="1">Lenta</button><button data-v="2">Media</button><button data-v="3">Veloce</button></div>
@@ -120,8 +120,8 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
 <div class="khint" id="khint" hidden>Tocca lo schermo per uscire dalla vetrina</div>
 <div id="print"></div>
 
-<script src="config.js?v=37"></script>
-<script src="app.js?v=37"></script>
-<script src="admin.js?v=37"></script>
+<script src="config.js?v=38"></script>
+<script src="app.js?v=38"></script>
+<script src="admin.js?v=38"></script>
 </body>
 </html>
