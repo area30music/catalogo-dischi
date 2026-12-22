@@ -87,6 +87,7 @@ function drawFlow() {
   flowIdx = Math.min(flowIdx, Math.max(0, cur.length - 1));
   $("#now").innerHTML = "";   // così il titolo sotto si aggiorna sempre con i dischi nuovi
   requestAnimationFrame(() => { fitFlow(); goFlow(flowIdx, false); shape(); });
+  setTimeout(() => { if (view === "flow") { fitFlow(); goFlow(flowIdx, false); shape(); } }, 800);  // dopo che la parte in alto ha preso la sua misura
 }
 // copertine di Sfoglia grandi quanto basta perché, all'apertura, si veda tutto fino al titolo sotto
 function fitFlow() {
@@ -96,8 +97,7 @@ function fitFlow() {
   const top = t.getBoundingClientRect().top + scrollY;
   const extra = t.offsetHeight - cw0;              // spazio sopra/sotto la copertina (riflesso, margini)
   const room = innerHeight - top - extra - Math.max(info ? info.offsetHeight : 0, 84) - 14;
-  if (top > innerHeight * .75) return;             // pagina troppo bassa: lascia la misura normale
-  const cw = Math.max(150, Math.min(cw0, Math.floor(room)));
+  const cw = Math.max(140, Math.min(cw0, Math.floor(room)));
   if (cw < cw0) t.style.setProperty("--cw", cw + "px");
 }
 function goFlow(i, smooth = true) {
@@ -261,7 +261,7 @@ function pullOut(x) {
   $("#pull").innerHTML = `<div class="pcard" style="${col(a)}">
     <button class="x pclose" id="pX" aria-label="Chiudi">✕</button>
     <div class="pleft">${rec(a).replace('class="rec"', 'class="rec precord"')}<small class="pnum">N° ${num(a.n)}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p><div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
-      <div class="pact"><button class="btn" id="pA4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Stampa pagina A4</button>${window.CAT?.tools?.(a) || ""}</div></div>
+      <div class="pact"><button class="btn" id="pA4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Scarica PDF A4</button>${window.CAT?.tools?.(a) || ""}</div></div>
     <div class="pnav"><button class="nav" id="pPrev" aria-label="Disco precedente">‹</button><span id="pPos"></span><button class="nav" id="pNext" aria-label="Disco successivo">›</button></div>
     <div class="pright">
       <div class="ptabs" role="tablist">${[["tutto","Tutto"],["brani","Brani"],["edizione","Edizione"],["storia","Storia"]].map(([k,l]) => `<button role="tab" data-t="${k}">${l}</button>`).join("")}</div>
@@ -304,7 +304,7 @@ function closePull() {
 }
 $("#pull").addEventListener("click", e => {
   const t = e.target.closest(".ptabs button"); if (t) { pullTab = t.dataset.t; pullTabs(); return; }
-  if (e.target.closest("#pA4")) { printPages([pulled]); return; }
+  if (e.target.closest("#pA4")) { printPages([pulled], false, (pulled.artist + " - " + pulled.title).replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim()); return; }
   if (e.target.closest("#pPrev")) return pullStep(-1);
   if (e.target.closest("#pNext")) return pullStep(1);
   if (e.target.closest("#pX") || e.target === $("#pull")) closePull();
@@ -430,21 +430,58 @@ function paginateIndex(first) {
     pg = next;
   }
 }
-function printPages(arr, full) {
-  const cover = full ? `<article class="page cover-page"><div class="big"><div class="disc" style="--lbl:#ff5a36;position:relative"></div></div><div></div><div><h1>Catalogo<br><em>dischi</em></h1><p>${arr.length} dischi · ${new Set(arr.map(x => x.artist)).size} artisti · aggiornato al ${new Date().toLocaleDateString("it-IT")}</p></div></article>` : "";
-  const idx = full ? `<article class="page index-page"><h2>Indice</h2><ol>${arr.map(a=>`<li><span>${num(a.n)}</span><div><b>${esc(a.artist)}</b> — ${esc(a.title)}</div></li>`).join("")}</ol></article>` : "";
-  const pr = $("#print");
-  pr.innerHTML = cover + idx + arr.map(page).join("");
-  pr.classList.add("measure");
-  const go = () => {
+// librerie per creare il PDF, caricate solo quando servono
+const loadJS = src => new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Serve internet per creare il PDF.")); document.head.append(s); });
+let pdfLibs = null;
+const getPdfLibs = () => pdfLibs || (pdfLibs = Promise.all([
+  loadJS("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"),
+  loadJS("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"),
+]).catch(e => { pdfLibs = null; throw e; }));
+// le copertine passano dal nostro server, così possono finire dentro il PDF
+const viaProxy = src => {
+  const api = (window.CATALOGO_API || "").replace(/\/+$/, "");
+  return api && /^https:\/\//.test(src) && !src.startsWith(api) && !src.startsWith(location.origin) ? api + "/api/img?u=" + encodeURIComponent(src) : src;
+};
+let pdfBusy = false;
+function pdfMsg(t, done) {
+  let b = document.getElementById("pdfbar");
+  if (!b) { b = document.createElement("div"); b.id = "pdfbar"; document.body.append(b); }
+  b.textContent = t; b.className = "on";
+  clearTimeout(b._h); if (done) b._h = setTimeout(() => b.className = "", 5000);
+}
+async function printPages(arr, full, name) {
+  if (pdfBusy || !arr.length) return;
+  pdfBusy = true; openP(false);
+  pdfMsg("Preparo il PDF…");
+  try {
+    await getPdfLibs();
+    const cover = full ? `<article class="page cover-page"><div class="big"><div class="disc" style="--lbl:#ff5a36;position:relative"></div></div><div></div><div><h1>Catalogo<br><em>dischi</em></h1><p>${arr.length} dischi · ${new Set(arr.map(x => x.artist)).size} artisti · aggiornato al ${new Date().toLocaleDateString("it-IT")}</p></div></article>` : "";
+    const idx = full ? `<article class="page index-page"><h2>Indice</h2><ol>${arr.map(a=>`<li><span>${num(a.n)}</span><div><b>${esc(a.artist)}</b> — ${esc(a.title)}</div></li>`).join("")}</ol></article>` : "";
+    const pr = $("#print");
+    pr.innerHTML = cover + idx + arr.map(page).join("");
+    pr.classList.add("measure", "pdfing");
+    const imgs = [...pr.querySelectorAll("img")];
+    imgs.forEach(i => { i.removeAttribute("onerror"); i.loading = "eager"; i.crossOrigin = "anonymous"; i.src = viaProxy(i.getAttribute("src")); });
+    await Promise.all([document.fonts?.ready, ...imgs.map(i => i.complete ? 0 : new Promise(r => { i.addEventListener("load", r); i.addEventListener("error", () => { try { window.coverFail(i); } catch { i.style.visibility = "hidden"; } r(); }); }))]);
     if (full) paginateIndex(pr.querySelector(".index-page"));
     pr.querySelectorAll(".page:not(.cover-page):not(.index-page)").forEach(fit);
-    pr.classList.remove("measure");
-    setTimeout(() => window.print(), 200);
-  };
-  const imgs = [...pr.querySelectorAll("img")];
-  imgs.forEach(i => i.loading = "eager");
-  Promise.all([document.fonts?.ready, ...imgs.map(i => i.complete ? 0 : new Promise(r => { i.addEventListener("load", r); i.addEventListener("error", r); }))]).then(go);
+    const pages = [...pr.querySelectorAll(".page")];
+    const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true });
+    const scale = Math.min(2, Math.max(1.4, (window.devicePixelRatio || 1)));
+    for (let i = 0; i < pages.length; i++) {
+      pdfMsg(`Creo il PDF: pagina ${i + 1} di ${pages.length}…`);
+      const c = await window.html2canvas(pages[i], { scale, useCORS: true, onclone: d => { try { d.defaultView.coverFail = () => {}; d.querySelectorAll("[onerror]").forEach(x => x.removeAttribute("onerror")); } catch {} }, backgroundColor: getComputedStyle(pages[i]).backgroundColor || "#fbf8f3", logging: false });
+      if (i) pdf.addPage();
+      pdf.addImage(c.toDataURL("image/jpeg", .86), "JPEG", 0, 0, 210, 297, undefined, "FAST");
+      c.width = c.height = 0;
+      await new Promise(r => setTimeout(r, 0));
+    }
+    const file = (name || (full ? "Catalogo dischi" : "Catalogo dischi - selezione")) + " " + new Date().toISOString().slice(0, 10) + ".pdf";
+    pdf.save(file);
+    pdfMsg("PDF pronto: " + file, true);
+  } catch (e) { pdfMsg("Non sono riuscito a creare il PDF: " + e.message, true); }
+  $("#print").classList.remove("measure", "pdfing"); $("#print").innerHTML = "";
+  pdfBusy = false;
 }
 window.printPages = printPages; window.fitPage = fit;
 

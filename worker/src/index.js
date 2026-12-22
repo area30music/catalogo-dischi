@@ -284,6 +284,15 @@ export default {
 
       // ricerca copertine e dati (libera: è solo una ricerca su Deezer e iTunes)
       if (p === "/api/covers" && req.method === "GET") return json(await searchCovers(url.searchParams.get("q") || "", url.searchParams.has("debug")));
+      // copertine passate dal server, così il PDF può includerle (alcuni siti non lo permettono direttamente)
+      if (p === "/api/img" && req.method === "GET") {
+        const u = url.searchParams.get("u") || "";
+        if (!/^https:\/\//.test(u)) return err("Indirizzo non valido.");
+        const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0 (CatalogoDischi)" }, cf: { cacheTtl: 86400, cacheEverything: true } });
+        const ct = r.headers.get("content-type") || "";
+        if (!r.ok || !ct.startsWith("image/")) return err("Immagine non trovata.", 404);
+        return new Response(r.body, { headers: { "Content-Type": ct, "Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*" } });
+      }
       if (p === "/api/discogs" && req.method === "GET") {
         try {
           if (url.searchParams.has("id")) return json(await discogsRelease(env, url.searchParams.get("id")));
