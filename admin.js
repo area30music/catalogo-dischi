@@ -267,7 +267,7 @@ function editor(a) {
         const r = res[+b.dataset.fill];
         busy(b, true);
         try {
-          const d = r.src === "Discogs" ? await dgRelease(r.id.slice(2))
+          const d = r.src === "Discogs" ? await dgRelease(r.id.startsWith("dm") ? "m" + r.id.slice(2) : r.id.slice(2))
             : r.src === "MusicBrainz" ? await mbRelease(r.id.slice(2))
             : await api("/api/lookup?id=" + encodeURIComponent(r.id.slice(2)));
           if (!d.cover && r.url) d.cover = r.url;
@@ -352,17 +352,33 @@ async function dgGet(path) {
   return j;
 }
 async function dgSearch(q, barcode) {
-  const j = await dgGet(`/database/search?type=release&per_page=25&${barcode ? "barcode=" + encodeURIComponent(barcode) : "q=" + encodeURIComponent(q)}`);
-  return (j.results || []).map(r => {
+  let list;
+  if (barcode) list = (await dgGet(`/database/search?type=release&per_page=25&barcode=${encodeURIComponent(barcode)}`)).results || [];
+  else {
+    // cerco sia come testo libero sia come nome dell'artista (così "Savage" trova i dischi di Savage, non tutto ciò che contiene la parola)
+    const [a, b] = await Promise.allSettled([
+      dgGet(`/database/search?type=release&per_page=50&q=${encodeURIComponent(q)}`),
+      dgGet(`/database/search?type=master&per_page=50&artist=${encodeURIComponent(q)}`),
+    ]);
+    if (a.status === "rejected" && b.status === "rejected") throw a.reason;
+    const seen = new Set(); list = [];
+    // prima le uscite principali dell'artista (una per album), poi il resto
+    for (const r of [...(b.value?.results || []), ...(a.value?.results || [])]) {
+      const k = (r.title || "").toLowerCase() + "|" + (r.type === "master" ? "m" : r.id);
+      if (seen.has(k)) continue; seen.add(k); list.push(r);
+    }
+  }
+  return list.map(r => {
     const [artist, ...rest] = (r.title || "").split(" - ");
-    return { src: "Discogs", id: "dg" + r.id, url: r.cover_image || "", thumb: r.thumb || r.cover_image || "", title: rest.join(" - ") || r.title, artist: rest.length ? artist : "",
-      year: r.year || "", country: r.country || "", format: (r.format || []).slice(0, 3).join(", "), label: (r.label || [])[0] || "", catno: r.catno || "", size: 600 };
+    return { src: "Discogs", id: (r.type === "master" ? "dm" : "dg") + r.id, url: r.cover_image || "", thumb: r.thumb || r.cover_image || "", title: rest.join(" - ") || r.title, artist: rest.length ? artist : "",
+      year: r.year || "", country: r.country || "", format: r.type === "master" ? "Album (edizione principale)" : (r.format || []).slice(0, 3).join(", "), label: (r.label || [])[0] || "", catno: r.catno || "", size: 600 };
   });
 }
 const dgName = s => (s || "").replace(/\s\(\d+\)$/, "").replace(/\*$/, "");
 const dgSecs = d => { const p = (d || "").split(":").map(Number); return p.some(isNaN) ? 0 : p.reduce((a, b) => a * 60 + b, 0); };
 const dgArtists = list => (list || []).map(a => dgName(a.anv || a.name) + (a.join ? (a.join === "," ? ", " : " " + a.join + " ") : "")).join("").trim();
 async function dgRelease(id) {
+  if (String(id).startsWith("m")) id = (await dgGet("/masters/" + encodeURIComponent(String(id).slice(1)))).main_release;
   const r = await dgGet("/releases/" + encodeURIComponent(id));
   const groups = [], fmt = (r.formats || [])[0] || {};
   for (const t of r.tracklist || []) {
