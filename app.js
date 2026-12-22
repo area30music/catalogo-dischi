@@ -549,7 +549,14 @@ addEventListener("keydown", e => { if (view === "flow" && $("#pull").hidden && !
 // tocco sulla barra di ricerca: metto io il cursore nel campo, così su iPad si apre sempre la tastiera
 $(".search").addEventListener("click", e => { if (e.target.id !== "q") $("#q").focus(); });
 const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
-addEventListener("resize", () => { if (typing()) return;   // la tastiera che si apre cambia l'altezza: non rifaccio la pagina
+// su iPad e telefono Safari allarga e stringe la sua barra mentre scorri: quello cambia solo l'altezza,
+// e non deve far ridimensionare le copertine. Rifaccio la misura solo se cambia la larghezza (es. ruoti l'iPad)
+let lastW = innerWidth;
+const touchDev = matchMedia("(hover: none)").matches;
+addEventListener("resize", () => {
+  if (typing()) return;   // la tastiera che si apre cambia l'altezza: non rifaccio la pagina
+  if (touchDev && innerWidth === lastW) return;
+  lastW = innerWidth;
   if (view === "flow") { fitFlow(); goFlow(flowIdx, false); shape(); } });
 $("#vShelf").onclick = () => setView("shelf");
 $("#sprev").onclick = () => focusShelf(Math.round(SH.ft) - 1);

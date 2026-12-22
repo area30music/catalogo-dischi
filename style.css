@@ -596,3 +596,6 @@ body.kiosk .shelfv .shelf{margin-top:0}
 }
 html.pwa body{padding-top:env(safe-area-inset-top)}
 html.pwa,html.pwa body{overscroll-behavior-y:none}
+/* iPad e telefono: niente zoom quando tocchi due volte un pulsante, né quando tocchi un campo */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%;overscroll-behavior-y:none}
+@media (hover:none){ input,select,textarea{font-size:16px!important} }
