@@ -14,7 +14,9 @@ const hue = a => [...(a.artist+a.title)].reduce((h,c)=>(h*31+c.charCodeAt(0))%36
 const col = a => `--c:hsl(${hue(a)} 42% 30%);--lbl:hsl(${(hue(a)+30)%360} 75% 58%)`;
 const phHTML = a => `<div class="ph"><b>${esc(a.title)}</b><span>${esc(a.artist)}</span></div>`;
 window.coverFail = el => { el.outerHTML = phHTML(D.find(x => x.id === el.dataset.id)); };
-const img = a => a.cover ? `<img src="${esc(a.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-id="${esc(a.id)}" onerror="coverFail(this)">` : phHTML(a);
+// copertina che non si carica: al suo posto metto il disegno di riserva (ascolto gli errori una volta sola, per tutta la pagina)
+document.addEventListener("error", e => { const t = e.target; if (t && t.tagName === "IMG" && t.dataset.cf && !t.closest("#print.pdfing")) window.coverFail(t); }, true);
+const img = a => a.cover ? `<img src="${esc(a.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-id="${esc(a.id)}" data-cf="1">` : phHTML(a);
 const rec = a => `<div class="rec" style="${col(a)}"><div class="disc"></div><div class="sleeve">${img(a)}</div></div>`;
 const vinyl = a => /vinil|LP|EP|box/i.test(a.media + a.format) || a.groups.some(g => g.side.startsWith("Lato"));
 

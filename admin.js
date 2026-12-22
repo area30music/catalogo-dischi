@@ -300,8 +300,27 @@ function editor(a) {
     if (d.credits?.length) put("credits", d.credits.join(", "));
     if (d.groups?.length && (!onlyEmpty || !f.tracks.value.trim())) f.tracks.value = groupsToText(d.groups);
     if (d.cover && (!onlyEmpty || !f.cover.value)) setCover(d.cover);
+    if (!onlyEmpty || !f.cover.value) betterCover(d);
     $("#eq").value = [d.artist, d.title].filter(Boolean).join(" ");
     autoAnecdote(false);
+  };
+  // copertina migliore: le foto di Discogs sono spesso scattate a mano. Cerco la copertina ufficiale
+  // ad alta risoluzione (Deezer, iTunes, archivio MusicBrainz) e tengo quella di Discogs solo se non c'è altro
+  const betterCover = async d => {
+    const artist = (d.artist || f.artist.value || "").replace(/^Artisti vari$/i, ""), title = d.title || f.title.value;
+    if (!title) return;
+    const note = $("#coverNote") || (() => { const p = document.createElement("small"); p.id = "coverNote"; p.className = "pnote"; $("#cprev").after(p); return p; })();
+    note.textContent = "Cerco la copertina più bella…";
+    let best = null;
+    try {
+      const res = await api("/api/covers?q=" + encodeURIComponent((artist + " " + title).trim()));
+      best = bestCover({ artist: artist || title, title, year: d.year || "" }, res);
+      if (!best && !artist) best = res.find(r => norm(r.title) === norm(title)) || null;
+    } catch {}
+    if (best && await loads(best.url)) { setCover(best.url); note.textContent = `Copertina ufficiale da ${best.src} (${best.size} px). Se non è quella giusta, cercane un'altra qui sopra o carica una foto.`; return; }
+    if (d.source === "MusicBrainz" && d.cover && await loads(d.cover)) { note.textContent = "Copertina dall'archivio MusicBrainz."; return; }
+    if (d.cover && await loads(d.cover)) { note.textContent = `Ho trovato solo la foto di ${d.source || "internet"}: se non ti piace, caricane una tu.`; return; }
+    setCover(""); note.textContent = "Copertina non trovata da nessuna parte: è un disco particolare, caricane una foto tu.";
   };
   const byCode = async code => {
     code = String(code || "").replace(/\D/g, ""); if (!code) return;
