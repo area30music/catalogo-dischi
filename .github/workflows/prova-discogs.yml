@@ -1,0 +1,16 @@
+name: Prova Discogs
+on: workflow_dispatch
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Discogs dal server di GitHub
+        env:
+          T: ${{ secrets.DISCOGS_TOKEN }}
+        run: |
+          echo "lunghezza token: ${#T}"
+          curl -s -D - -H "User-Agent: CatalogoDischi/1.0 +https://area30music.github.io/catalogo-dischi/" -H "Authorization: Discogs token=$T" "https://api.discogs.com/database/search?type=release&per_page=3&q=mixage" | head -c 900; echo
+          echo; echo "Senza token:"
+          curl -s -o /dev/null -w "%{http_code}\n" -H "User-Agent: CatalogoDischi/1.0" "https://api.discogs.com/releases/249504"
+          echo "CORS:"
+          curl -s -D - -o /dev/null -H "Origin: https://area30music.github.io" -H "User-Agent: CatalogoDischi/1.0" "https://api.discogs.com/releases/249504" | grep -i "access-control"
