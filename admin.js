@@ -112,6 +112,7 @@ function drawAccount() {
     <div class="alist">
       ${canEdit() ? `<button data-act="add">＋ Aggiungi un disco</button>
       <button data-act="covers">Trova le copertine mancanti</button>
+      <button data-act="better">Migliora le copertine (cerca quelle ufficiali più belle)</button>
       <button data-act="import">Importa il CSV di Music Buddy</button>` : `<button data-u-back="1">Torna alla mia collezione</button>`}
       ${me.admin ? `<button data-act="users">Profili e utenti</button>` : ""}
       <button data-act="password">🔑 Password: vedi e cambia</button>
@@ -254,10 +255,16 @@ function editor(a) {
       mbSearch(q),
       api("/api/covers?q=" + encodeURIComponent(q)),
     ]);
-    const res = [...(dg.value || []), ...(mb.value || []), ...(ot.value || [])].filter(r => r.thumb || r.src !== "iTunes");
+    let res = [...(dg.value || []), ...(mb.value || []), ...(ot.value || [])].filter(r => r.thumb || r.src !== "iTunes");
+    // in cima la copertina ufficiale più bella che corrisponde a artista e titolo (Deezer/iTunes, alta risoluzione)
+    const off = (ot.value || []).filter(r => r.url);
+    const want = { artist: f.artist.value || q, title: f.title.value || q, year: f.year.value };
+    let top = bestCover(want, off) || (f.title.value ? null : off.sort((x, y) => y.size - x.size)[0]);
+    if (top && !(await loads(top.url))) top = null;
+    if (top) res = [{ ...top, rec: true }, ...res.filter(r => r !== top)];
     const note = dg.status === "rejected" ? `<p class="pnote">${esc(dg.reason?.message || "Discogs non disponibile")}</p>` : "";
     const fillable = r => ["Discogs", "MusicBrainz", "Deezer"].includes(r.src);
-    box.innerHTML = note + (res.length ? res.map((r, i) => `<div class="cr">${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<img alt="">`}<b>${esc(r.title)}</b><span>${esc(r.artist)}${r.year ? " · " + esc(r.year) : ""}</span>
+    box.innerHTML = note + (res.length ? res.map((r, i) => `<div class="cr${r.rec ? " rec" : ""}">${r.rec ? `<em class="crrec">Copertina consigliata · ${r.size} px</em>` : ""}${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<img alt="">`}<b>${esc(r.title)}</b><span>${esc(r.artist)}${r.year ? " · " + esc(r.year) : ""}</span>
       <small>${esc(r.src)}${[r.format, r.country, [r.label, r.catno].filter(Boolean).join(" ")].filter(Boolean).map(x => " · " + esc(x)).join("")}</small>
       ${r.url ? `<button type="button" class="mini" data-cov="${i}">Usa copertina</button>` : ""}${fillable(r) ? `<button type="button" class="mini ghost" data-fill="${i}">Usa tutto</button>` : ""}</div>`).join("")
       : `<p class="pnote">Nessun risultato. Prova con parole diverse (per esempio artista e titolo, o il numero di catalogo).</p>`);
@@ -522,15 +529,17 @@ function bestCover(a, res) {
   }
   return best;
 }
-async function findCovers() {
-  const m = modal(`<h2>Copertine mancanti</h2><p class="pnote" id="fcs">Controllo quali copertine non si vedono…</p><div class="fcl" id="fcl"></div>
+const official = u => /dzcdn\.net|mzstatic\.com|coverartarchive\.org/.test(u || "");
+async function findCovers(improve) {
+  const m = modal(`<h2>${improve ? "Copertine più belle" : "Copertine mancanti"}</h2><p class="pnote" id="fcs">Controllo quali copertine non si vedono…</p><div class="fcl" id="fcl"></div>
     <div class="mact" id="fca" hidden><button class="btn" id="fcsave">Salva le copertine scelte</button><button class="btn ghost" data-close>Chiudi</button></div>`, "wide");
   const missing = [];
   let done = 0;
-  await pool(C.D, 8, async a => { if (!(await loads(a.cover))) missing.push(a); $("#fcs") && ($("#fcs").textContent = `Controllo le copertine… ${++done} di ${C.D.length}`); });
+  // "migliora": tutte quelle che non sono copertine ufficiali (le tue foto caricate a mano le lascio stare)
+  await pool(C.D, 8, async a => { if (improve ? (!/^data:/.test(a.cover || "") && !official(a.cover)) : !(await loads(a.cover))) missing.push(a); $("#fcs") && ($("#fcs").textContent = `Controllo le copertine… ${++done} di ${C.D.length}`); });
   if (!$("#mdl")) return;
-  if (!missing.length) { $("#fcs").textContent = "Tutte le copertine si vedono. Niente da fare!"; $("#fca").hidden = false; $("#fcsave").hidden = true; return; }
-  $("#fcs").textContent = `${missing.length} dischi senza copertina. Le cerco online…`;
+  if (!missing.length) { $("#fcs").textContent = improve ? "Tutte le copertine sono già quelle ufficiali. Niente da fare!" : "Tutte le copertine si vedono. Niente da fare!"; $("#fca").hidden = false; $("#fcsave").hidden = true; return; }
+  $("#fcs").textContent = improve ? `${missing.length} copertine da migliorare. Cerco quelle ufficiali…` : `${missing.length} dischi senza copertina. Le cerco online…`;
   const found = [];
   done = 0;
   await pool(missing, 3, async a => {
@@ -541,9 +550,10 @@ async function findCovers() {
   if (!$("#mdl")) return;
   found.sort((x, y) => x.a.n - y.a.n);
   const ok = found.filter(f => f.r).length;
-  $("#fcs").textContent = `Ho trovato ${ok} copertine su ${missing.length}. Controlla che siano giuste: togli la spunta a quelle sbagliate, poi salva.`;
+  $("#fcs").textContent = `Ho trovato ${ok} copertine su ${missing.length}.${improve ? " A sinistra quella di adesso, a destra quella nuova." : ""} Controlla che siano giuste: togli la spunta a quelle sbagliate, poi salva.`;
+  $("#fcl").classList.toggle("imp", !!improve);
   $("#fcl").innerHTML = found.map((f, i) => `<label class="fc ${f.r ? "" : "none"}"><input type="checkbox" data-i="${i}" ${f.r ? "checked" : "disabled"}>
-    <div class="fcimg">${f.r ? `<img src="${esc(f.r.thumb)}" alt="">` : "<span>Non trovata</span>"}</div>
+    ${improve ? `<div class="fcimg old">${f.a.cover ? `<img src="${esc(f.a.cover)}" alt="" referrerpolicy="no-referrer">` : "<span>—</span>"}</div>` : ""}<div class="fcimg">${f.r ? `<img src="${esc(f.r.thumb)}" alt="">` : "<span>Non trovata</span>"}</div>
     <div><b>${esc(f.a.title)}</b><span>${esc(f.a.artist)}${f.a.year ? " · " + esc(f.a.year) : ""}</span>${f.r ? `<small>${esc(f.r.src)}: ${esc(f.r.title)} · ${f.r.size}px</small>` : `<small>Puoi cercarla a mano da Modifica</small>`}</div></label>`).join("");
   $("#fca").hidden = false;
   $("#fcsave").onclick = async e => {
@@ -708,6 +718,7 @@ document.addEventListener("click", e => {
   else if (act === "import") importForm();
   else if (act === "bought") bought(b.dataset.id);
   else if (act === "covers") { $("#panel").hidden || $("#closeP").click(); findCovers(); }
+  else if (act === "better") { $("#panel").hidden || $("#closeP").click(); findCovers(true); }
   else if (act === "users") usersForm();
   else if (act === "password") passwordForm();
 });
