@@ -64,7 +64,7 @@ select{background:var(--bg2);border:1px solid var(--line);border-radius:99px;pad
 
 /* ---------- sfoglia (copertine in fila, effetto cassetta dei dischi) ---------- */
 .flow{position:relative;padding:0 0 40px;overflow:hidden}
-.track{display:flex;gap:0;overflow-x:auto;scrollbar-width:none;padding:34px 0 10px;perspective:1400px;--cw:min(340px,62vw,40vh);outline:none}
+.track{display:flex;gap:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;padding:34px 0 10px;perspective:1400px;--cw:min(340px,62vw,40vh);outline:none}
 .track::-webkit-scrollbar{display:none}
 .fl{flex:none;width:var(--cw);scroll-snap-align:center;cursor:pointer;background:none;border:0;padding:0;transform-style:preserve-3d;will-change:transform;margin:0 calc(var(--cw) * -.18)}
 .fl .sleeve{box-shadow:0 30px 50px rgba(0,0,0,.6)}
@@ -595,3 +595,4 @@ body.kiosk .shelfv .shelf{margin-top:0}
   html.pwa .spot .q{font-size:15px}
 }
 html.pwa body{padding-top:env(safe-area-inset-top)}
+html.pwa,html.pwa body{overscroll-behavior-y:none}

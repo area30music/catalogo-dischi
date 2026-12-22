@@ -104,6 +104,10 @@ function fitFlow() {
   const max = Math.max(cw0, Math.min(480, Math.round(innerWidth * .42)));
   const cw = Math.max(140, Math.min(max, Math.floor(room)));
   if (cw !== cw0) t.style.setProperty("--cw", cw + "px");
+  // se la pagina sfora ancora lo schermo (cursore e margini sotto), stringo quel tanto che basta:
+  // così scorrendo i dischi la pagina non si muove su e giù
+  const over = Math.ceil(document.documentElement.scrollHeight - innerHeight);
+  if (over > 0 && over < 200) t.style.setProperty("--cw", Math.max(140, cw - over) + "px");
 }
 function goFlow(i, smooth = true) {
   const el = $("#track").children[i]; if (!el) return;
@@ -542,7 +546,11 @@ $("#track").onkeydown = e => {
   if (e.key === "Enter" && cur[flowIdx]) location.hash = cur[flowIdx].id;
 };
 addEventListener("keydown", e => { if (view === "flow" && $("#pull").hidden && !$("#flow").hidden && document.activeElement.tagName !== "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); (e.key === "ArrowLeft" ? $("#prev") : $("#next")).click(); } });
-addEventListener("resize", () => { if (view === "flow") { fitFlow(); goFlow(flowIdx, false); shape(); } });
+// tocco sulla barra di ricerca: metto io il cursore nel campo, così su iPad si apre sempre la tastiera
+$(".search").addEventListener("click", e => { if (e.target.id !== "q") $("#q").focus(); });
+const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+addEventListener("resize", () => { if (typing()) return;   // la tastiera che si apre cambia l'altezza: non rifaccio la pagina
+  if (view === "flow") { fitFlow(); goFlow(flowIdx, false); shape(); } });
 $("#vShelf").onclick = () => setView("shelf");
 $("#sprev").onclick = () => focusShelf(Math.round(SH.ft) - 1);
 $("#snext").onclick = () => focusShelf(Math.round(SH.ft) + 1);
