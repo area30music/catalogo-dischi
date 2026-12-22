@@ -243,13 +243,13 @@ function editor(a) {
     const dl = q.match(/discogs\.com\/(?:[a-z]{2}\/)?(?:[^/]+\/)?release\/(\d+)/i) || q.match(/^\[?r(\d+)\]?$/i);
     if (dl) {
       box.innerHTML = `<p class="pnote">Prendo il disco da Discogs…</p>`;
-      try { const d = await api("/api/discogs?id=" + dl[1]); fillFrom(d, !isNew); box.innerHTML = `<p class="pnote">Dati presi da Discogs: <b>${esc(d.artist)} – ${esc(d.title)}</b>. Controlla i lati e i brani.</p>`; }
+      try { const d = await dgRelease(dl[1]); fillFrom(d, !isNew); box.innerHTML = `<p class="pnote">Dati presi da Discogs: <b>${esc(d.artist)} – ${esc(d.title)}</b>. Controlla i lati e i brani.</p>`; }
       catch (err) { box.innerHTML = `<p class="ferr">${esc(err.message)}</p>`; }
       return;
     }
     box.innerHTML = `<p class="pnote">Cerco su Discogs, MusicBrainz, Deezer e iTunes…</p>`;
     const [dg, mb, ot] = await Promise.allSettled([
-      api("/api/discogs?q=" + encodeURIComponent(q)),
+      dgSearch(q),
       mbSearch(q),
       api("/api/covers?q=" + encodeURIComponent(q)),
     ]);
@@ -267,7 +267,7 @@ function editor(a) {
         const r = res[+b.dataset.fill];
         busy(b, true);
         try {
-          const d = r.src === "Discogs" ? await api("/api/discogs?id=" + encodeURIComponent(r.id.slice(2)))
+          const d = r.src === "Discogs" ? await dgRelease(r.id.slice(2))
             : r.src === "MusicBrainz" ? await mbRelease(r.id.slice(2))
             : await api("/api/lookup?id=" + encodeURIComponent(r.id.slice(2)));
           if (!d.cover && r.url) d.cover = r.url;
@@ -340,12 +340,58 @@ function editor(a) {
 }
 // ricerca del codice a barre su MusicBrainz direttamente dal tuo dispositivo (ha i lati A/B e il n° di catalogo)
 const mediaIt = f => /vinyl|12"|7"|10"/i.test(f || "") ? "Vinile" : /cd/i.test(f || "") ? "CD" : /cassette/i.test(f || "") ? "Cassetta" : /dvd/i.test(f || "") ? "DVD" : f || "";
+
+// ---- Discogs, interrogato direttamente dal tuo dispositivo ----
+let dgTok = null;
+async function dgGet(path) {
+  if (dgTok === null) dgTok = (await api("/api/discogs-key").catch(() => ({}))).token || "";
+  if (!dgTok) throw new Error("Discogs non è collegato.");
+  const r = await fetch("https://api.discogs.com" + path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(dgTok));
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error("Discogs: " + (j?.message || r.status));
+  return j;
+}
+async function dgSearch(q, barcode) {
+  const j = await dgGet(`/database/search?type=release&per_page=25&${barcode ? "barcode=" + encodeURIComponent(barcode) : "q=" + encodeURIComponent(q)}`);
+  return (j.results || []).map(r => {
+    const [artist, ...rest] = (r.title || "").split(" - ");
+    return { src: "Discogs", id: "dg" + r.id, url: r.cover_image || "", thumb: r.thumb || r.cover_image || "", title: rest.join(" - ") || r.title, artist: rest.length ? artist : "",
+      year: r.year || "", country: r.country || "", format: (r.format || []).slice(0, 3).join(", "), label: (r.label || [])[0] || "", catno: r.catno || "", size: 600 };
+  });
+}
+const dgName = s => (s || "").replace(/\s\(\d+\)$/, "").replace(/\*$/, "");
+const dgSecs = d => { const p = (d || "").split(":").map(Number); return p.some(isNaN) ? 0 : p.reduce((a, b) => a * 60 + b, 0); };
+const dgArtists = list => (list || []).map(a => dgName(a.anv || a.name) + (a.join ? (a.join === "," ? ", " : " " + a.join + " ") : "")).join("").trim();
+async function dgRelease(id) {
+  const r = await dgGet("/releases/" + encodeURIComponent(id));
+  const groups = [], fmt = (r.formats || [])[0] || {};
+  for (const t of r.tracklist || []) {
+    if (t.type_ === "heading") continue;
+    const pos = (t.position || "").trim(), m = pos.match(/^([A-Z]+)(\d*)/i);
+    let side = "", num = pos;
+    if (m && /^[A-Z]+$/i.test(m[1])) { side = "Lato " + m[1].toUpperCase(); num = m[2] || "1"; }
+    else if (/^\d+-\d+/.test(pos)) { side = "Disco " + pos.split("-")[0]; num = pos.split("-")[1]; }
+    if (!groups.length || groups[groups.length - 1].side !== side) groups.push({ side, tracks: [] });
+    const who = dgArtists(t.artists);
+    groups[groups.length - 1].tracks.push([num, (who ? who + " – " : "") + (t.title || ""), dgSecs(t.duration)]);
+  }
+  const img = (r.images || []).find(i => i.type === "primary") || (r.images || [])[0], lab = (r.labels || [])[0] || {};
+  return {
+    source: "Discogs", artist: dgArtists(r.artists).replace(/^Various$/, "Artisti vari"), title: r.title || "",
+    year: String(r.year || r.released || "").slice(0, 4).replace(/^0$/, ""), country: r.country || "",
+    label: dgName(lab.name), catno: lab.catno || "", barcode: ((r.identifiers || []).find(i => i.type === "Barcode")?.value || "").replace(/\D/g, ""),
+    media: /vinyl/i.test(fmt.name) ? "Vinile" : /cd/i.test(fmt.name) ? "CD" : /cass/i.test(fmt.name) ? "Cassetta" : fmt.name || "",
+    format: [...(fmt.descriptions || [])].join(", "), discs: String(fmt.qty || ""),
+    genres: (r.genres || []).join(", "), styles: (r.styles || []).join(", "), discogs: String(r.id), cover: img?.uri || "",
+    credits: (r.extraartists || []).slice(0, 60).map(a => `${a.role}: ${dgName(a.anv || a.name)}`), groups,
+  };
+}
 const MB = "https://musicbrainz.org/ws/2/release";
 async function dgBarcode(code) {
-  const res = await api("/api/discogs?code=" + code);
+  const res = await dgSearch("", code);
   if (!res.length) return null;
   const pick = res.find(r => /vinyl/i.test(r.format)) || res[0];
-  return api("/api/discogs?id=" + pick.id.slice(2));
+  return dgRelease(pick.id.slice(2));
 }
 async function mbBarcode(code) {
   const s = await (await fetch(`${MB}/?query=barcode:${code}&fmt=json&limit=5`)).json();

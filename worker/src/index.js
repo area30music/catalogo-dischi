@@ -311,6 +311,8 @@ export default {
       const me = await currentUser(req, env);
       if (!me) return err("Devi accedere.", 401);
 
+      // chiave dell'account Discogs creato apposta per il sito: la usa il dispositivo, perché Discogs non risponde ai server di Cloudflare
+      if (p === "/api/discogs-key") return json({ token: env.DISCOGS_TOKEN || "" });
       if (p === "/api/me") return json({ user: { username: me.username, name: me.name, admin: me.admin } });
 
       // profili: solo l'amministratore vede gli altri account
