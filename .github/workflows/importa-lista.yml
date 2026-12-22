@@ -1,0 +1,21 @@
+name: Importa una lista in un nuovo profilo
+on:
+  workflow_dispatch:
+    inputs:
+      utente: { description: "Nome utente del nuovo profilo", required: true }
+      nome: { description: "Nome da mostrare", required: true }
+      lista: { description: "Lista compressa (gzip+base64)", required: true }
+jobs:
+  importa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cerca i dischi su Discogs e carica il profilo
+        env:
+          DISCOGS_TOKEN: ${{ secrets.DISCOGS_TOKEN }}
+          API: https://catalogo-dischi.info-area30.workers.dev
+          UTENTE: ${{ inputs.utente }}
+          NOME: ${{ inputs.nome }}
+          LISTA: ${{ inputs.lista }}
+        run: python3 strumenti/importa_lista.py
