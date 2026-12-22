@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Prova tastiera</title>
+<style>body{font:20px -apple-system,sans-serif;background:#141210;color:#fff;padding:40px}input{font-size:20px;padding:14px;width:100%;max-width:500px;border-radius:12px;border:1px solid #555}p{color:#bbb}</style>
+</head><body>
+<h1>Prova tastiera</h1>
+<p>Una pagina vuota, senza niente del catalogo. Tocca il campo qui sotto: si apre la tastiera?</p>
+<input type="text" placeholder="Tocca qui e scrivi">
+<p id="m"></p>
+<script>document.getElementById("m").textContent = (navigator.standalone ? "Aperta come web app dalla schermata Home." : "Aperta in Safari.");</script>
+</body></html>
