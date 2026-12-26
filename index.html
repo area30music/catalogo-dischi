@@ -10,11 +10,11 @@
 // se qualcosa va storto lo mostro in basso, così si può fotografare e sistemare
 window.addEventListener("error", function (e) { try { var d = document.getElementById("jserr") || document.body.appendChild(Object.assign(document.createElement("div"), { id: "jserr" })); var line = document.createElement("div"); line.textContent = "Errore: " + (e.message || e) + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""); d.appendChild(line); d.onclick = function () { d.remove(); }; } catch (x) {} });
 </script>
-<script>window.APP_VERSION = 43;</script>
+<script>window.APP_VERSION = 44;</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-512.png">
-<link rel="stylesheet" href="style.css?v=43">
+<link rel="stylesheet" href="style.css?v=44">
 </head>
 <body>
 <header>
@@ -103,6 +103,7 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
     <p class="pnote">I dischi scorrono da soli, lentamente, nella vista che stai usando. Ideale per un iPad accanto al giradischi. Tocca lo schermo per uscire.</p>
     <div class="opts" data-k="kspeed"><button data-v="1">Lenta</button><button data-v="2">Media</button><button data-v="3">Veloce</button></div>
     <button class="btn" id="kioskGo" style="margin-top:10px;width:100%;justify-content:center">Avvia la vetrina</button></section>
+  <section><h3>Riproduci con</h3><div class="opts wrap" data-k="player"><button data-v="deezer">Deezer</button><button data-v="spotify">Spotify</button><button data-v="apple">Apple Music</button><button data-v="amazon">Amazon Music</button><button data-v="youtube">YouTube Music</button><button data-v="tidal">Tidal</button></div><p class="pnote">L'app che si apre col pulsante "Riproduci" nella scheda del disco. Vale per questo dispositivo.</p></section>
   <section><h3>Vista all'apertura</h3><div class="opts wrap" data-k="start"><button data-v="last">Ultima usata</button><button data-v="grid">Griglia</button><button data-v="list">Elenco</button><button data-v="flow">Sfoglia</button><button data-v="shelf">Scaffale</button></div></section>
   <section><h3>iPad e tablet</h3><label class="tg"><input type="checkbox" id="optTab"><span>Apri sempre sullo Scaffale</span></label></section>
   <section><h3>Grandezza copertine</h3><div class="opts" data-k="size"><button data-v="s">Piccole</button><button data-v="m">Medie</button><button data-v="l">Grandi</button></div></section>
@@ -120,8 +121,8 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
 <div class="khint" id="khint" hidden>Tocca lo schermo per uscire dalla vetrina</div>
 <div id="print"></div>
 
-<script src="config.js?v=43"></script>
-<script src="app.js?v=43"></script>
-<script src="admin.js?v=43"></script>
+<script src="config.js?v=44"></script>
+<script src="app.js?v=44"></script>
+<script src="admin.js?v=44"></script>
 </body>
 </html>

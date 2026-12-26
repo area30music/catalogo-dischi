@@ -62,7 +62,7 @@ $("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return
 
 let cur = D, view = "grid";
 // impostazioni salvate nel browser
-const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: false, start: "flow", kspeed: "1", lite: false, sv: 2 };
+const DEF = { view: "grid", size: "m", labels: "all", theme: "dark", acc: "#ff5a36", vinyl: true, spot: true, anim: true, tab: false, start: "flow", kspeed: "1", lite: false, player: "deezer", sv: 2 };
 let S = { ...DEF };
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem("impostazioni") || "{}") || {}; } catch {}
@@ -281,7 +281,7 @@ function pullOut(x) {
   $("#pull").innerHTML = `<div class="pcard" style="${col(a)}">
     <button class="x pclose" id="pX" aria-label="Chiudi">✕</button>
     <div class="pleft">${rec(a).replace('class="rec"', 'class="rec precord"')}<small class="pnum">N° ${num(a.n)}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p><div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
-      <div class="pact"><button class="playbtn" id="pDz" aria-label="Riproduci su Deezer"><span class="pico"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>Riproduci</button><button class="btn" id="pA4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Scarica PDF A4</button>${window.CAT?.tools?.(a) || ""}</div></div>
+      <div class="pact"><button class="playbtn" id="pDz" aria-label="Riproduci su ${esc((PLAYERS[S.player] || PLAYERS.deezer).name)}"><span class="pico"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>Riproduci</button><button class="btn" id="pA4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg><span class="lg">Scarica </span>PDF A4</button>${window.CAT?.tools?.(a) || ""}</div></div>
     <div class="pnav"><button class="nav" id="pPrev" aria-label="Disco precedente">‹</button><span id="pPos"></span><button class="nav" id="pNext" aria-label="Disco successivo">›</button></div>
     <div class="pright">
       <div class="ptabs" role="tablist">${[["tutto","Tutto"],["brani","Brani"],["edizione","Edizione"],["storia","Storia"]].map(([k,l]) => `<button role="tab" data-t="${k}">${l}</button>`).join("")}</div>
@@ -470,25 +470,37 @@ let pdfBusy = false;
 const dzCache = {};
 const nrm = s => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\(.*?\)|\[.*?\]/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 const overlap = (x, y) => { const A = new Set(nrm(x).split(" ").filter(Boolean)), B = new Set(nrm(y).split(" ").filter(Boolean)); if (!A.size || !B.size) return 0; let n = 0; A.forEach(w => B.has(w) && n++); return n / Math.min(A.size, B.size); };
+const PLAYERS = {
+  deezer: { name: "Deezer", search: q => "https://www.deezer.com/search/" + encodeURIComponent(q), src: "Deezer", album: id => "https://www.deezer.com/album/" + id },
+  apple: { name: "Apple Music", search: q => "https://music.apple.com/it/search?term=" + encodeURIComponent(q), src: "iTunes", album: id => "https://music.apple.com/it/album/" + id },
+  spotify: { name: "Spotify", search: q => "https://open.spotify.com/search/" + encodeURIComponent(q) },
+  amazon: { name: "Amazon Music", search: q => "https://music.amazon.it/search/" + encodeURIComponent(q) },
+  youtube: { name: "YouTube Music", search: q => "https://music.youtube.com/search?q=" + encodeURIComponent(q) },
+  tidal: { name: "Tidal", search: q => "https://listen.tidal.com/search?q=" + encodeURIComponent(q) },
+};
+// Deezer e Apple Music: trovo l'album esatto; per le altre app apro la ricerca già scritta con artista e titolo
 async function openDeezer(a, btn) {
+  const P = PLAYERS[S.player] || PLAYERS.deezer;
   const q = ((a.artist || "").replace(/^Artisti vari$/i, "") + " " + (a.title || "")).trim();
+  const key = S.player + "|" + a.id;
+  let url = dzCache[key];
+  if (!url && !P.src) url = P.search(q);
   // la finestra si apre subito (altrimenti Safari la blocca), poi le do l'indirizzo giusto
-  const w = window.open("about:blank", "_blank");
-  let url = dzCache[a.id];
+  const w = url ? null : window.open("about:blank", "_blank");
   if (!url) {
     if (btn) btn.classList.add("busy");
     try {
       const api = (window.CATALOGO_API || "").replace(/\/+$/, "");
       const res = await (await fetch(api + "/api/covers?q=" + encodeURIComponent(q))).json();
-      const hit = res.filter(r => r.src === "Deezer").map(r => ({ r, s: overlap(a.title, r.title) * 2 + (a.artist && !/^Artisti vari$/i.test(a.artist) ? overlap(a.artist, r.artist) : 1) }))
+      const hit = res.filter(r => r.src === P.src).map(r => ({ r, s: overlap(a.title, r.title) * 2 + (a.artist && !/^Artisti vari$/i.test(a.artist) ? overlap(a.artist, r.artist) : 1) }))
         .filter(x => x.s >= 2).sort((x, y) => y.s - x.s)[0];
-      if (hit) url = "https://www.deezer.com/album/" + hit.r.id.replace(/^dz/, "");
+      if (hit) url = P.album(hit.r.id.slice(2));
     } catch {}
     if (btn) btn.classList.remove("busy");
-    url = url || "https://www.deezer.com/search/" + encodeURIComponent(q);
-    dzCache[a.id] = url;
+    url = url || P.search(q);
   }
-  if (w) w.location.href = url; else location.href = url;
+  dzCache[key] = url;
+  if (w) w.location.href = url; else window.open(url, "_blank") || (location.href = url);
 }
 function pdfMsg(t, done) {
   let b = document.getElementById("pdfbar");

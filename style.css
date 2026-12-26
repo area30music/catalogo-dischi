@@ -612,3 +612,12 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .playbtn:active{transform:scale(.97)}
 .playbtn.busy .pico{animation:pspin 1s linear infinite}
 @keyframes pspin{to{transform:rotate(360deg)}}
+/* pulsanti della scheda su iPhone e iPad in verticale: Riproduci su tutta la riga, gli altri affiancati */
+@media (max-width:820px){
+  .pact{display:grid!important;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+  .pact > *{width:100%;justify-content:center;white-space:nowrap;min-height:48px;margin:0!important}
+  .pact .playbtn{grid-column:1/-1;font-size:17px;min-height:54px;padding-right:22px}
+  .pact .playbtn .pico{width:40px;height:40px}
+  .pact > :only-child{grid-column:1/-1}
+}
+@media (max-width:820px){ .pact .lg{display:none} }
