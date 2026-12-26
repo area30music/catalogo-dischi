@@ -281,7 +281,7 @@ function pullOut(x) {
   $("#pull").innerHTML = `<div class="pcard" style="${col(a)}">
     <button class="x pclose" id="pX" aria-label="Chiudi">✕</button>
     <div class="pleft">${rec(a).replace('class="rec"', 'class="rec precord"')}<small class="pnum">N° ${num(a.n)}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p><div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
-      <div class="pact"><button class="btn" id="pA4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Scarica PDF A4</button>${window.CAT?.tools?.(a) || ""}</div></div>
+      <div class="pact"><button class="btn" id="pA4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Scarica PDF A4</button><button class="btn deezer" id="pDz"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Ascolta su Deezer</button>${window.CAT?.tools?.(a) || ""}</div></div>
     <div class="pnav"><button class="nav" id="pPrev" aria-label="Disco precedente">‹</button><span id="pPos"></span><button class="nav" id="pNext" aria-label="Disco successivo">›</button></div>
     <div class="pright">
       <div class="ptabs" role="tablist">${[["tutto","Tutto"],["brani","Brani"],["edizione","Edizione"],["storia","Storia"]].map(([k,l]) => `<button role="tab" data-t="${k}">${l}</button>`).join("")}</div>
@@ -324,6 +324,7 @@ function closePull() {
 }
 $("#pull").addEventListener("click", e => {
   const t = e.target.closest(".ptabs button"); if (t) { pullTab = t.dataset.t; pullTabs(); return; }
+  if (e.target.closest("#pDz")) { openDeezer(pulled, e.target.closest("#pDz")); return; }
   if (e.target.closest("#pA4")) { printPages([pulled], false, (pulled.artist + " - " + pulled.title).replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim()); return; }
   if (e.target.closest("#pPrev")) return pullStep(-1);
   if (e.target.closest("#pNext")) return pullStep(1);
@@ -465,6 +466,30 @@ const viaProxy = src => {
   return api && /^https:\/\//.test(src) && !src.startsWith(api) && !src.startsWith(location.origin) ? api + "/api/img?u=" + encodeURIComponent(src) : src;
 };
 let pdfBusy = false;
+// "Ascolta su Deezer": trovo l'album su Deezer e lo apro (sull'iPad si apre l'app Deezer)
+const dzCache = {};
+const nrm = s => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\(.*?\)|\[.*?\]/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+const overlap = (x, y) => { const A = new Set(nrm(x).split(" ").filter(Boolean)), B = new Set(nrm(y).split(" ").filter(Boolean)); if (!A.size || !B.size) return 0; let n = 0; A.forEach(w => B.has(w) && n++); return n / Math.min(A.size, B.size); };
+async function openDeezer(a, btn) {
+  const q = ((a.artist || "").replace(/^Artisti vari$/i, "") + " " + (a.title || "")).trim();
+  // la finestra si apre subito (altrimenti Safari la blocca), poi le do l'indirizzo giusto
+  const w = window.open("about:blank", "_blank");
+  let url = dzCache[a.id];
+  if (!url) {
+    if (btn) btn.classList.add("busy");
+    try {
+      const api = (window.CATALOGO_API || "").replace(/\/+$/, "");
+      const res = await (await fetch(api + "/api/covers?q=" + encodeURIComponent(q))).json();
+      const hit = res.filter(r => r.src === "Deezer").map(r => ({ r, s: overlap(a.title, r.title) * 2 + (a.artist && !/^Artisti vari$/i.test(a.artist) ? overlap(a.artist, r.artist) : 1) }))
+        .filter(x => x.s >= 2).sort((x, y) => y.s - x.s)[0];
+      if (hit) url = "https://www.deezer.com/album/" + hit.r.id.replace(/^dz/, "");
+    } catch {}
+    if (btn) btn.classList.remove("busy");
+    url = url || "https://www.deezer.com/search/" + encodeURIComponent(q);
+    dzCache[a.id] = url;
+  }
+  if (w) w.location.href = url; else location.href = url;
+}
 function pdfMsg(t, done) {
   let b = document.getElementById("pdfbar");
   if (!b) { b = document.createElement("div"); b.id = "pdfbar"; document.body.append(b); }

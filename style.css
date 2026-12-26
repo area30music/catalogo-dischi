@@ -603,3 +603,5 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .fcl.imp .fc{grid-template-columns:auto 56px 72px minmax(0,1fr)}
 .chip.warn{border-color:#e9b949;color:#e9b949}
 .chip.warn[aria-pressed=true]{background:#e9b949;color:#141210}
+.btn.deezer{background:#a238ff;color:#fff;border-color:#a238ff}
+.btn.busy{opacity:.6;pointer-events:none}
