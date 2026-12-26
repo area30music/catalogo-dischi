@@ -281,7 +281,7 @@ function pullOut(x) {
   $("#pull").innerHTML = `<div class="pcard" style="${col(a)}">
     <button class="x pclose" id="pX" aria-label="Chiudi">✕</button>
     <div class="pleft">${rec(a).replace('class="rec"', 'class="rec precord"')}<small class="pnum">N° ${num(a.n)}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}</p><div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
-      <div class="pact"><button class="btn" id="pA4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Scarica PDF A4</button><button class="btn deezer" id="pDz"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Ascolta su Deezer</button>${window.CAT?.tools?.(a) || ""}</div></div>
+      <div class="pact"><button class="playbtn" id="pDz" aria-label="Riproduci su Deezer"><span class="pico"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>Riproduci</button><button class="btn" id="pA4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>Scarica PDF A4</button>${window.CAT?.tools?.(a) || ""}</div></div>
     <div class="pnav"><button class="nav" id="pPrev" aria-label="Disco precedente">‹</button><span id="pPos"></span><button class="nav" id="pNext" aria-label="Disco successivo">›</button></div>
     <div class="pright">
       <div class="ptabs" role="tablist">${[["tutto","Tutto"],["brani","Brani"],["edizione","Edizione"],["storia","Storia"]].map(([k,l]) => `<button role="tab" data-t="${k}">${l}</button>`).join("")}</div>
