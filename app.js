@@ -471,9 +471,9 @@ const dzCache = {};
 const nrm = s => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\(.*?\)|\[.*?\]/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 const overlap = (x, y) => { const A = new Set(nrm(x).split(" ").filter(Boolean)), B = new Set(nrm(y).split(" ").filter(Boolean)); if (!A.size || !B.size) return 0; let n = 0; A.forEach(w => B.has(w) && n++); return n / Math.min(A.size, B.size); };
 const PLAYERS = {
-  deezer: { name: "Deezer", search: q => "https://www.deezer.com/search/" + encodeURIComponent(q), src: "Deezer", album: id => "https://www.deezer.com/album/" + id },
-  apple: { name: "Apple Music", search: q => "https://music.apple.com/it/search?term=" + encodeURIComponent(q), src: "iTunes", album: id => "https://music.apple.com/it/album/" + id },
-  spotify: { name: "Spotify", search: q => "https://open.spotify.com/search/" + encodeURIComponent(q) },
+  deezer: { name: "Deezer", search: q => "https://www.deezer.com/search/" + encodeURIComponent(q), src: "Deezer", album: id => "https://www.deezer.com/album/" + id, app: u => u.replace(/^https:\/\//, "deezer://") },
+  apple: { name: "Apple Music", search: q => "https://music.apple.com/it/search?term=" + encodeURIComponent(q), src: "iTunes", album: id => "https://music.apple.com/it/album/" + id, app: u => u.replace(/^https:\/\//, "music://") },
+  spotify: { name: "Spotify", search: q => "https://open.spotify.com/search/" + encodeURIComponent(q), app: u => "spotify:search:" + decodeURIComponent(u.split("/search/")[1] || "") },
   amazon: { name: "Amazon Music", search: q => "https://music.amazon.it/search/" + encodeURIComponent(q) },
   youtube: { name: "YouTube Music", search: q => "https://music.youtube.com/search?q=" + encodeURIComponent(q) },
   tidal: { name: "Tidal", search: q => "https://listen.tidal.com/search?q=" + encodeURIComponent(q) },
@@ -485,8 +485,10 @@ async function openDeezer(a, btn) {
   const key = S.player + "|" + a.id;
   let url = dzCache[key];
   if (!url && !P.src) url = P.search(q);
-  // la finestra si apre subito (altrimenti Safari la blocca), poi le do l'indirizzo giusto
-  const w = url ? null : window.open("about:blank", "_blank");
+  // su iPad e telefono apro direttamente l'app (con il suo indirizzo speciale): così non finisce in una pagina di Safari
+  const mobile = matchMedia("(hover: none)").matches && P.app;
+  // sul computer la finestra si apre subito (altrimenti il browser la blocca), poi le do l'indirizzo giusto
+  const w = url || mobile ? null : window.open("about:blank", "_blank");
   if (!url) {
     if (btn) btn.classList.add("busy");
     try {
@@ -500,6 +502,13 @@ async function openDeezer(a, btn) {
     url = url || P.search(q);
   }
   dzCache[key] = url;
+  if (mobile) {
+    // se l'app non c'è, dopo un attimo apro la pagina web
+    const t = setTimeout(() => { if (!document.hidden) location.href = url; }, 1800);
+    document.addEventListener("visibilitychange", () => clearTimeout(t), { once: true });
+    location.href = P.app(url);
+    return;
+  }
   if (w) w.location.href = url; else window.open(url, "_blank") || (location.href = url);
 }
 function pdfMsg(t, done) {
