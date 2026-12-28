@@ -470,6 +470,14 @@ let pdfBusy = false;
 const dzCache = {};
 const nrm = s => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\(.*?\)|\[.*?\]/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 const overlap = (x, y) => { const A = new Set(nrm(x).split(" ").filter(Boolean)), B = new Set(nrm(y).split(" ").filter(Boolean)); if (!A.size || !B.size) return 0; let n = 0; A.forEach(w => B.has(w) && n++); return n / Math.min(A.size, B.size); };
+// se l'app non si è aperta: avviso con un link, senza far cambiare pagina al catalogo
+function playFallback(name, url) {
+  let b = document.getElementById("playfb");
+  if (!b) { b = document.createElement("div"); b.id = "playfb"; document.body.append(b); }
+  b.innerHTML = `${esc(name)} non si è aperto? <a href="${esc(url)}" target="_blank" rel="noopener">Apri nel browser</a> <button type="button" aria-label="Chiudi">×</button>`;
+  b.className = "on"; b.querySelector("button").onclick = () => b.className = "";
+  clearTimeout(b._h); b._h = setTimeout(() => b.className = "", 8000);
+}
 const PLAYERS = {
   deezer: { name: "Deezer", search: q => "https://www.deezer.com/search/" + encodeURIComponent(q), src: "Deezer", album: id => "https://www.deezer.com/album/" + id, app: u => u.replace(/^https:\/\//, "deezer://") },
   apple: { name: "Apple Music", search: q => "https://music.apple.com/it/search?term=" + encodeURIComponent(q), src: "iTunes", album: id => "https://music.apple.com/it/album/" + id, app: u => u.replace(/^https:\/\//, "music://") },
@@ -503,10 +511,11 @@ async function openDeezer(a, btn) {
   }
   dzCache[key] = url;
   if (mobile) {
-    // se l'app non c'è, dopo un attimo apro la pagina web
-    const t = setTimeout(() => { if (!document.hidden) location.href = url; }, 1800);
-    document.addEventListener("visibilitychange", () => clearTimeout(t), { once: true });
+    // apro l'app con il suo indirizzo speciale: la pagina del catalogo resta dov'è
+    // (prima, se l'app tardava, il catalogo stesso passava alla pagina web di Deezer e riaprendolo ricompariva Deezer)
     location.href = P.app(url);
+    const t = setTimeout(() => { if (!document.hidden) playFallback(P.name, url); }, 2500);
+    document.addEventListener("visibilitychange", () => clearTimeout(t), { once: true });
     return;
   }
   if (w) w.location.href = url; else window.open(url, "_blank") || (location.href = url);
