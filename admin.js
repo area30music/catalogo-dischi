@@ -113,8 +113,45 @@ async function loadCollection(username) {
   drawAccount(); drawAddButton();
 }
 
+// profili nascosti dai preferiti (le collezioni a portata di mano nella scheda Account); vale per questo dispositivo
+const hiddenU = () => { try { return JSON.parse(localStorage.getItem("utentiNascosti") || "[]"); } catch { return []; } };
+const setHiddenU = l => { try { localStorage.setItem("utentiNascosti", JSON.stringify(l)); } catch {} };
+// scheda "Utenti": tutti i profili, con apri, nascondi, mail, password, elimina
+async function drawUsers() {
+  let sec = $("#usersSec");
+  if (!me?.admin) { sec?.remove(); return; }
+  if (!sec) { sec = document.createElement("section"); sec.id = "usersSec"; sec.dataset.tab = "users"; ($("#panel .pbody") || $("#panel")).append(sec); }
+  const hid = hiddenU();
+  sec.innerHTML = `<h3>Utenti (${users.length})</h3><p class="pnote">Tutti gli account registrati. Con "Nascondi" togli una collezione dai preferiti della scheda Account (con "Mostra" la rimetti).</p>
+    <div class="ulist2">${users.map(u => { const mine = u.username === me.username, h = hid.includes(u.username), on = C.owner?.username === u.username; return `<div class="urow${h ? " hid" : ""}${on ? " on" : ""}">
+      <span class="uav">${esc((u.name || "?").trim().charAt(0).toUpperCase())}</span>
+      <span class="uinfo"><b>${esc(u.name)}${mine ? " (tu)" : ""}${u.admin ? " · amministratore" : ""}</b><small>${u.email ? esc(u.email) : "nessuna mail"} · ${u.count} dischi</small></span>
+      <span class="uact">
+        <button class="mini" data-uopen="${esc(u.username)}" data-name="${esc(u.name)}" data-n="${u.count}">${on ? "In visione" : "Apri"}</button>
+        ${mine ? "" : `<button class="mini ghost" data-uhide="${esc(u.username)}" title="${h ? "Mostra nei preferiti" : "Nascondi dai preferiti"}">${h ? "Mostra" : "Nascondi"}</button>`}
+        <button class="mini ghost" data-mail="${esc(u.username)}" data-name="${esc(u.name)}" data-cur="${esc(u.email || "")}">Mail</button>
+        ${mine ? "" : `<button class="mini ghost" data-reset="${esc(u.username)}" data-name="${esc(u.name)}">Password</button><button class="mini ghost danger" data-del="${esc(u.username)}">Elimina</button>`}
+      </span></div>`; }).join("")}</div>
+    <div class="mact" style="justify-content:flex-start"><button class="btn" data-act="users">＋ Nuovo profilo</button></div>`;
+  sec.onclick = async e => {
+    const o = e.target.closest("[data-uopen]");
+    if (o) { if (C.owner?.username === o.dataset.uopen) return; if (o.dataset.uopen !== me.username && !await ask(`Aprire la collezione di ${o.dataset.name} (${o.dataset.n} dischi)?`, "Apri")) return; o.textContent = "Apro…"; await loadCollection(o.dataset.uopen); drawUsers(); window.CAT.layoutPanel?.(); return; }
+    const hb = e.target.closest("[data-uhide]");
+    if (hb) { const l = hiddenU(), k = hb.dataset.uhide; setHiddenU(l.includes(k) ? l.filter(x => x !== k) : [...l, k]); drawUsers(); drawAccount(); window.CAT.layoutPanel?.(); return; }
+    const ml = e.target.closest("[data-mail]");
+    if (ml) { const v = prompt("Mail per entrare di " + ml.dataset.name + ":", ml.dataset.cur || ""); if (v === null) return;
+      try { await api("/api/users/" + encodeURIComponent(ml.dataset.mail) + "/email", { method: "POST", body: { email: v.trim() } }); toast("Mail di " + ml.dataset.name + " salvata."); if (ml.dataset.mail === me.username) { me.email = v.trim().toLowerCase(); ls.set("utente", me); } users = await api("/api/users").catch(() => users); drawAccount(); drawUsers(); window.CAT.layoutPanel?.(); }
+      catch (err) { toast(err.message, 1); } return; }
+    const r = e.target.closest("[data-reset]"); if (r) return resetForm(r.dataset.reset, r.dataset.name);
+    const del = e.target.closest("[data-del]");
+    if (del) { if (!await ask(`Eliminare il profilo ${del.dataset.del} e tutti i suoi dischi?`, "Elimina", 1)) return;
+      try { await api("/api/users/" + encodeURIComponent(del.dataset.del), { method: "DELETE" }); toast("Profilo eliminato."); users = await api("/api/users").catch(() => users); drawAccount(); drawUsers(); window.CAT.layoutPanel?.(); } catch (err) { toast(err.message, 1); } }
+  };
+}
+C.drawUsers = drawUsers;
 // ---------- pannello: account e collezioni ----------
 function drawAccount() {
+  if (me?.admin && $("#usersSec")) setTimeout(drawUsers, 0);
   let sec = $("#acct");
   if (!sec) {
     sec = document.createElement("section"); sec.id = "acct"; sec.dataset.tab = "account";
@@ -127,7 +164,8 @@ function drawAccount() {
       <div class="mact"><button class="btn" data-act="login">Accedi</button><button class="btn ghost" data-act="register">Crea un account</button></div>`;
     return;
   }
-  const coll = me.admin && users.length > 1 ? `<h3>Collezioni (solo tu le vedi tutte)</h3><div class="ucards" id="collOpts">${users.map(u => { const on = C.owner?.username === u.username, mine = u.username === me.username; return `<button class="ucard${on ? " on" : ""}" data-u="${esc(u.username)}" data-name="${esc(u.name)}" data-n="${u.count}" aria-pressed="${on}"><span class="uav">${esc((u.name || "?").trim().charAt(0).toUpperCase())}</span><span class="uinfo"><b>${esc(u.name)}${mine ? " (tu)" : ""}</b><small>${u.count} dischi${u.email ? " · " + esc(u.email) : ""}</small></span><span class="ustate">${on ? "In visione" : "Apri"}</span></button>`; }).join("")}</div>` : "";
+  const favs = users.filter(u => u.username === me.username || C.owner?.username === u.username || !hiddenU().includes(u.username));
+  const coll = me.admin && users.length > 1 ? `<h3>Collezioni preferite</h3><div class="ucards" id="collOpts">${favs.map(u => { const on = C.owner?.username === u.username, mine = u.username === me.username; return `<button class="ucard${on ? " on" : ""}" data-u="${esc(u.username)}" data-name="${esc(u.name)}" data-n="${u.count}" aria-pressed="${on}"><span class="uav">${esc((u.name || "?").trim().charAt(0).toUpperCase())}</span><span class="uinfo"><b>${esc(u.name)}${mine ? " (tu)" : ""}</b><small>${u.count} dischi${u.email ? " · " + esc(u.email) : ""}</small></span><span class="ustate">${on ? "In visione" : "Apri"}</span></button>`; }).join("")}</div><p class="pnote">Tutti gli utenti, e quali tenere qui, nella scheda <b>Utenti</b>.</p>` : "";
   sec.innerHTML = `<h3>Account</h3>
     <p class="pnote">Sei entrato come <b>${esc(me.name)}</b> (${me.email ? `mail <b>${esc(me.email)}</b>` : `<b>nessuna mail collegata</b>`})${me.admin ? " · amministratore" : ""}${C.owner && !C.owner.mine ? ` · stai guardando la collezione di <b>${esc(C.owner.name)}</b>` : ""}</p>
     <div class="alist">
@@ -135,7 +173,7 @@ function drawAccount() {
       <button data-act="covers">Trova le copertine mancanti</button>
       <button data-act="better">Migliora le copertine (cerca quelle ufficiali più belle)</button>
       <button data-act="import">Importa dischi da file (Numbers, Excel, CSV, testo o Music Buddy)</button>` : `<button data-u-back="1">Torna alla mia collezione</button>`}
-      ${me.admin ? `<button data-act="users">Profili e utenti</button>` : ""}
+      ${me.admin ? `<button data-act="userstab">👥 Utenti: vedi tutti gli account</button>` : ""}
       <button data-act="email">✉️ Mail per entrare: ${me.email ? "cambia" : "collega"}</button>
       <button data-act="password">🔑 Password: vedi e cambia</button>
       <button data-act="logout">Esci</button>
@@ -906,6 +944,7 @@ function resetForm(username, name) {
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-act]"); if (!b) return;
   const act = b.dataset.act;
+  if (act === "userstab") { drawUsers(); window.CAT.showTab?.("users"); return; }
   if (act === "login") loginForm(false);
   else if (act === "register" || act === "setup") loginForm(true);
   else if (act === "logout") logout();

@@ -748,8 +748,11 @@ const PTABS = [
   ["coll", "Collezione", s => /La collezione|Catalogo in PDF|Riproduci con|Elenco in Excel/.test(s.querySelector("h3")?.textContent || "")],
   ["look", "Aspetto", s => /Vista all'apertura|Grandezza|Testi|Tema|Colore|Effetti/.test(s.querySelector("h3")?.textContent || "")],
   ["kiosk", "Vetrina e iPad", s => /vetrina|iPad/i.test(s.querySelector("h3")?.textContent || "")],
+  ["users", "Utenti", s => s.id === "usersSec"],
 ];
 let pTab = "account";
+window.CAT = window.CAT || {}; window.CAT.layoutPanel = () => layoutPanel();
+window.CAT.showTab = k => { pTab = k; layoutPanel(); $("#panel").scrollTop = 0; const b = $("#panel .pbody"); if (b) b.scrollTop = 0; };
 function layoutPanel() {
   const P = $("#panel");
   const nc = D.filter(a => !!a.wish === (mode === "wish") && toCheck(a)).length;
@@ -760,15 +763,19 @@ function layoutPanel() {
     nav = document.createElement("nav"); nav.className = "ptabs";
     nav.innerHTML = PTABS.map(([k, t]) => `<button type="button" data-tab="${k}">${t}</button>`).join("");
     P.querySelector(".phead").after(nav);
-    nav.onclick = e => { const b = e.target.closest("[data-tab]"); if (b) { pTab = b.dataset.tab; layoutPanel(); P.scrollTop = 0; } };
+    nav.onclick = e => { const b = e.target.closest("[data-tab]"); if (b) { pTab = b.dataset.tab; if (pTab === "users") window.CAT?.drawUsers?.(); layoutPanel(); P.scrollTop = 0; } };
     const body = document.createElement("div"); body.className = "pbody"; nav.after(body);
   }
   const body = P.querySelector(".pbody");
   P.querySelectorAll(":scope > section").forEach(s => body.append(s));   // anche la sezione Account aggiunta dopo
-  body.querySelectorAll(":scope > section").forEach(s => { const t = PTABS.find(([, , f]) => f(s)); s.dataset.tab = t ? t[0] : "coll"; s.hidden = s.dataset.tab !== pTab; });
+  // la scheda Utenti c'è solo per l'amministratore
+  const hasUsers = !!body.querySelector("#usersSec, :scope > #usersSec") || !!P.querySelector("#usersSec");
+  nav.querySelector('[data-tab="users"]').hidden = !hasUsers;
+  if (pTab === "users" && !hasUsers) pTab = "account";
+  body.querySelectorAll(":scope > section").forEach(s => { const t = PTABS.find(([k, , f]) => k === "users" ? s.id === "usersSec" : f(s) && s.id !== "usersSec"); s.dataset.tab = t ? t[0] : "coll"; s.hidden = s.dataset.tab !== pTab; });
   nav.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === pTab));
 }
-const openP = o => { if (o) layoutPanel(); $("#panel").hidden = $("#scrim").hidden = !o; $("#gear").setAttribute("aria-expanded", o); if (o) $("#closeP").focus(); };
+const openP = o => { if (o) { window.CAT?.drawUsers?.(); layoutPanel(); } $("#panel").hidden = $("#scrim").hidden = !o; $("#gear").setAttribute("aria-expanded", o); if (o) $("#closeP").focus(); };
 $("#gear").onclick = () => openP(true);
 $("#closeP").onclick = $("#scrim").onclick = () => openP(false);
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("#panel").hidden) openP(false); });

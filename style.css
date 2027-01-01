@@ -672,3 +672,15 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .ucard:hover .ustate{background:var(--acc,#ff5a36);border-color:transparent;color:#fff;opacity:1}
 .ucard.on .ustate{background:var(--acc,#ff5a36);border-color:transparent;color:#fff;opacity:1}
 .ucard.loading{opacity:.7;pointer-events:none}
+/* scheda Utenti */
+.ulist2{display:grid;gap:8px;margin-top:6px}
+.urow{display:flex;align-items:center;gap:12px;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:10px 12px;transition:border-color .15s,background .15s}
+.urow:hover{border-color:var(--acc,#ff5a36)}
+.urow.on{border-color:var(--acc,#ff5a36);background:rgba(255,90,54,.1)}
+.urow.hid{opacity:.55}
+.urow .uav{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font:800 16px/1 Archivo,sans-serif;background:linear-gradient(135deg,var(--acc,#ff5a36),#e9b949);color:#fff}
+.urow .uinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.urow .uinfo small{font-size:12px;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.urow .uact{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.mini.danger{color:#ff7a6b}
+@media(max-width:600px){.urow{flex-wrap:wrap}.urow .uact{width:100%;justify-content:flex-start}}
