@@ -159,7 +159,7 @@ function shape() {
     const el = kids[i]; fillFl(el, i); now.add(i);
     const d = (FL.x0 + i * FL.step + FL.w / 2 - mid) / FL.w, ad = Math.abs(d);
     if (ad > 6) { el.style.visibility = "hidden"; continue; }
-    el.style.visibility = "";
+    el.style.visibility = "visible";
     const k = Math.max(-1, Math.min(1, d));
     el.style.transform = `translateX(${-k * 18}%) rotateY(${-k * 52}deg) translateZ(${-Math.min(ad, 1.5) * 140}px)`;
     el.style.zIndex = String(100 - Math.round(ad * 10));
