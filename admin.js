@@ -847,7 +847,7 @@ async function usersForm() {
     if (ml) {
       const v = prompt("Mail per entrare di " + ml.dataset.name + ":", ml.dataset.cur || "");
       if (v === null) return;
-      try { await api("/api/users/" + encodeURIComponent(ml.dataset.mail) + "/email", { method: "POST", body: { email: v.trim() } }); toast("Mail di " + ml.dataset.name + " salvata."); if (ml.dataset.mail === me.username) { me.email = v.trim().toLowerCase(); ls.set("utente", me); } usersForm(); }
+      try { await api("/api/users/" + encodeURIComponent(ml.dataset.mail) + "/email", { method: "POST", body: { email: v.trim() } }); toast("Mail di " + ml.dataset.name + " salvata."); if (ml.dataset.mail === me.username) { me.email = v.trim().toLowerCase(); ls.set("utente", me); } users = await api("/api/users").catch(() => users); drawAccount(); usersForm(); }
       catch (err) { toast(err.message, 1); }
       return;
     }

@@ -38,7 +38,7 @@ async function currentUser(req, env) {
     "SELECT u.id, u.username, u.name, u.admin, u.email, s.expires FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?"
   ).bind(token).first();
   if (!row || row.expires < Date.now()) return null;
-  return { id: row.id, username: row.username, name: row.name, admin: !!row.admin, token };
+  return { id: row.id, username: row.username, name: row.name, admin: !!row.admin, email: row.email || "", token };
 }
 
 async function newSession(env, userId) {
