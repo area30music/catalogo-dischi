@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Catalogo dischi",
+  "version": "1.0.0",
+  "identifier": "it.area30.catalogodischi",
+  "build": { "frontendDist": "../dist" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "title": "Catalogo dischi",
+      "url": "https://area30music.github.io/catalogo-dischi/?app=desktop",
+      "width": 1280, "height": 840, "minWidth": 900, "minHeight": 600,
+      "backgroundColor": "#141210"
+    }],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["dmg", "app", "nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "category": "Music",
+    "shortDescription": "Il catalogo dei tuoi vinili"
+  }
+}

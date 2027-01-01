@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "catalogo",
+  "description": "Il sito del catalogo può aprire link esterni e salvare i PDF",
+  "windows": ["main"],
+  "remote": { "urls": ["https://area30music.github.io/*"] },
+  "permissions": [
+    "core:default",
+    "opener:default",
+    { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://*" }, { "url": "deezer:*" }, { "url": "spotify:*" }, { "url": "music:*" }] },
+    "dialog:allow-save",
+    { "identifier": "fs:allow-write-file", "allow": [{ "path": "**" }] }
+  ]
+}

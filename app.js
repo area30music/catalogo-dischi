@@ -526,6 +526,18 @@ let pdfBusy = false;
 const dzCache = {};
 const nrm = s => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\(.*?\)|\[.*?\]/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 const overlap = (x, y) => { const A = new Set(nrm(x).split(" ").filter(Boolean)), B = new Set(nrm(y).split(" ").filter(Boolean)); if (!A.size || !B.size) return 0; let n = 0; A.forEach(w => B.has(w) && n++); return n / Math.min(A.size, B.size); };
+// app per Mac e Windows: i link esterni si aprono nel browser (o nell'app di musica), i PDF si salvano con la finestra "Salva"
+const TAURI = window.__TAURI__ || null;
+const openExt = url => { try { if (TAURI?.opener?.openUrl) return TAURI.opener.openUrl(url); } catch {} return window.open(url, "_blank") || (location.href = url); };
+async function savePdf(pdf, file) {
+  if (TAURI?.dialog?.save && TAURI?.fs?.writeFile) {
+    const path = await TAURI.dialog.save({ defaultPath: file, filters: [{ name: "PDF", extensions: ["pdf"] }] });
+    if (!path) return false;
+    await TAURI.fs.writeFile(path, new Uint8Array(pdf.output("arraybuffer")));
+    return true;
+  }
+  pdf.save(file); return true;
+}
 // se l'app non si è aperta: avviso con un link, senza far cambiare pagina al catalogo
 function playFallback(name, url) {
   let b = document.getElementById("playfb");
@@ -552,7 +564,7 @@ async function openDeezer(a, btn) {
   // su iPad e telefono apro direttamente l'app (con il suo indirizzo speciale): così non finisce in una pagina di Safari
   const mobile = matchMedia("(hover: none)").matches && P.app;
   // sul computer la finestra si apre subito (altrimenti il browser la blocca), poi le do l'indirizzo giusto
-  const w = url || mobile ? null : window.open("about:blank", "_blank");
+  const w = url || mobile || TAURI ? null : window.open("about:blank", "_blank");
   if (!url) {
     if (btn) btn.classList.add("busy");
     try {
@@ -574,6 +586,7 @@ async function openDeezer(a, btn) {
     document.addEventListener("visibilitychange", () => clearTimeout(t), { once: true });
     return;
   }
+  if (TAURI) { const app = P.app ? P.app(url) : url; Promise.resolve(openExt(app)).catch(() => openExt(url)); return; }
   if (w) w.location.href = url; else window.open(url, "_blank") || (location.href = url);
 }
 function pdfMsg(t, done) {
@@ -664,7 +677,7 @@ async function printPages(arr, what, name) {
     }
     const day = new Date().toISOString().slice(0, 10);
     const file = (name || { all: "Catalogo dischi", sel: "Catalogo dischi - selezione", new: "Pagine nuove", index: "Indice aggiornato" }[what]) + " " + day + ".pdf";
-    pdf.save(file);
+    if (!(await savePdf(pdf, file))) { pdfMsg("PDF non salvato.", true); pdfBusy = false; unstage(); return; }
     // le pagine messe in un PDF completo o "nuove" le considero stampate (per il raccoglitore)
     if ((what === "all" || what === "new") && canCache() && done.length) window.CAT.api("/api/pages-printed", { method: "POST", body: { items: done } }).catch(() => {});
     pdfMsg("PDF pronto: " + file, true);
