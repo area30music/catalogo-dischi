@@ -10,11 +10,11 @@
 // se qualcosa va storto lo mostro in basso, così si può fotografare e sistemare
 window.addEventListener("error", function (e) { try { var d = document.getElementById("jserr") || document.body.appendChild(Object.assign(document.createElement("div"), { id: "jserr" })); var line = document.createElement("div"); line.textContent = "Errore: " + (e.message || e) + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""); d.appendChild(line); d.onclick = function () { d.remove(); }; } catch (x) {} });
 </script>
-<script>window.APP_VERSION = 50;</script>
+<script>window.APP_VERSION = 51;</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-512.png">
-<link rel="stylesheet" href="style.css?v=50">
+<link rel="stylesheet" href="style.css?v=51">
 </head>
 <body>
 <header>
@@ -53,13 +53,14 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
 </section>
 <div class="viewbar" id="viewbar">
   <nav class="chips" id="chips" aria-label="Generi"></nav>
-  <div class="seg" role="group" aria-label="Vista">
+  <div class="vwrap"><button class="vbtn" id="vMenu" aria-haspopup="true" aria-expanded="false"><span id="vMenuIco"></span><span id="vMenuTxt">Sfoglia</span><svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+  <div class="seg vmenu" role="group" aria-label="Vista" id="vList0">
     <button id="vGrid" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Griglia</button>
     <button id="vList" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><rect x="3" y="4" width="3" height="4"/><rect x="3" y="10" width="3" height="4"/><rect x="3" y="16" width="3" height="4"/></svg>Elenco</button>
     <button id="vFlow" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16"/><path d="M5 6v12M19 6v12M2 8v8M22 8v8"/></svg>Sfoglia</button>
     <button id="vShelf" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 19V6M8 19V4M11 19V7M14.5 19l3.5-13M19 19V9"/></svg>Scaffale</button>
     <button id="vKiosk" aria-label="Avvia la vetrina" title="Vetrina: i dischi scorrono da soli"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>Vetrina</button>
-  </div>
+  </div></div>
 </div>
 <p class="count" id="count"></p>
 <section class="flow" id="flow" hidden>
@@ -95,7 +96,7 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
 <aside class="panel" id="panel" aria-label="Impostazioni" hidden>
   <div class="phead"><h2>Impostazioni</h2><button class="x" id="closeP" aria-label="Chiudi">✕</button></div>
   <section><h3>Invita qualcuno</h3><p class="pnote">Manda il link giusto del sito (anche su WhatsApp): chi lo apre può crearsi il suo account e la sua collezione privata.</p><button class="btn" id="shareApp" style="width:100%;justify-content:center">Condividi il link del sito</button></section>
-  <section><h3>La collezione</h3><div class="alist"><button id="openStats">Statistiche</button><button id="openRand">Cosa ascolto stasera? (un disco a caso)</button></div></section>
+  <section><h3>La collezione</h3><div class="alist"><button id="openStats">Statistiche</button><button id="openRand">Cosa ascolto stasera? (un disco a caso)</button><button id="showCheck">Dischi da controllare</button></div></section>
   <section><h3>Catalogo in PDF</h3>
     <div class="alist"><button id="printAll">Scarica il PDF di tutto il catalogo (copertina, indice e una pagina A4 per disco)</button><button id="printNew">Solo le pagine nuove o cambiate dall'ultima volta (per il raccoglitore)</button><button id="printIdx">Solo copertina e indice aggiornati</button><button id="printFilt">Solo i dischi che vedi adesso (ricerca e genere)</button></div>
     <h3 style="margin-top:14px">Elenco in Excel</h3>
@@ -123,8 +124,8 @@ window.addEventListener("error", function (e) { try { var d = document.getElemen
 <div class="khint" id="khint" hidden>Tocca lo schermo per uscire dalla vetrina</div>
 <div id="print"></div>
 
-<script src="config.js?v=50"></script>
-<script src="app.js?v=50"></script>
-<script src="admin.js?v=50"></script>
+<script src="config.js?v=51"></script>
+<script src="app.js?v=51"></script>
+<script src="admin.js?v=51"></script>
 </body>
 </html>

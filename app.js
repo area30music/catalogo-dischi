@@ -65,7 +65,7 @@ const drawChips = () => {
   if (genre && genre !== CHECK && !genre.startsWith(CAT_P) && kind === "cat") genre = "";
   // con le categorie: selettore "Categoria | Genere" accanto a "Tutti", e sotto le voci scelte
   const sw = cats.length ? `<span class="chipsw"><button data-kind="cat" aria-pressed="${kind === "cat"}">Categoria</button><button data-kind="gen" aria-pressed="${kind === "gen"}">Genere</button></span>` : "";
-  $("#chips").innerHTML = (nc ? `<button class="chip warn" data-g="${CHECK}" aria-pressed="${genre === CHECK}">⚠ Da controllare (${nc})</button>` : "") + sw +
+  $("#chips").innerHTML = (genre === CHECK ? `<button class="chip warn" data-g="" aria-pressed="true">⚠ Da controllare (${nc}) ✕</button>` : "") + sw +
     `<button class="chip" data-g="" aria-pressed="${!genre}">Tutti</button>` +
     (kind === "cat" ? cats.map(c => `<button class="chip cat" data-g="${esc(CAT_P + c)}" aria-pressed="${genre === CAT_P + c}">${esc(c)}</button>`).join("")
       : genres.map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g===genre}">${esc(g)}</button>`).join(""));
@@ -376,6 +376,16 @@ addEventListener("keydown", e => {
   if (e.key === "ArrowRight") { e.preventDefault(); pullStep(1); }
 });
 
+// un solo pulsante per la vista: mostra quella scelta e apre la tendina con le altre
+function syncViewMenu() {
+  const on = document.querySelector(`.vmenu button[aria-pressed="true"]`) || $("#vFlow");
+  $("#vMenuIco").innerHTML = on.querySelector("svg")?.outerHTML || "";
+  $("#vMenuTxt").textContent = on.textContent.trim();
+}
+const vOpen = o => { document.querySelector(".vwrap").classList.toggle("open", o); $("#vMenu").setAttribute("aria-expanded", o); };
+$("#vMenu").onclick = e => { e.stopPropagation(); vOpen(!document.querySelector(".vwrap").classList.contains("open")); };
+document.querySelector(".vmenu").addEventListener("click", () => setTimeout(() => { vOpen(false); syncViewMenu(); }, 0));
+document.addEventListener("click", e => { if (!e.target.closest(".vwrap")) vOpen(false); });
 function setView(v) {
   view = v; S.view = v;
   $("#vGrid").setAttribute("aria-pressed", v === "grid");
@@ -389,6 +399,7 @@ function setView(v) {
   if (v === "flow") drawFlow();
   if (v === "shelf") requestAnimationFrame(drawShelf);
   if ((v === "grid" || v === "list") && gridDirty) drawGrid();
+  syncViewMenu();
   applyS();
 }
 
@@ -723,6 +734,7 @@ $("#grid").onclick = e => { const c = e.target.closest(".card"); if (c) location
 $("#home").onclick = () => { location.hash = ""; };
 $("#printAll").onclick = () => printPages(coll(), "all");
 $("#xlsAll").onclick = () => exportExcel(coll());
+$("#showCheck").onclick = () => { genre = CHECK; openP(false); drawChips(); list(); $("#viewbar").scrollIntoView({ behavior: "smooth", block: "start" }); };
 $("#printNew").onclick = () => printPages(coll(), "new");
 $("#printIdx").onclick = () => printPages(coll(), "index");
 addEventListener("hashchange", () => location.hash.length > 1 ? show(decodeURIComponent(location.hash.slice(1))) : home());
@@ -740,6 +752,9 @@ const PTABS = [
 let pTab = "account";
 function layoutPanel() {
   const P = $("#panel");
+  const nc = D.filter(a => !!a.wish === (mode === "wish") && toCheck(a)).length;
+  $("#showCheck").textContent = nc ? `⚠ Dischi da controllare (${nc}): mostrali` : "Nessun disco da controllare";
+  $("#showCheck").disabled = !nc;
   let nav = P.querySelector(".ptabs");
   if (!nav) {
     nav = document.createElement("nav"); nav.className = "ptabs";
