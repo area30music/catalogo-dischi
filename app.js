@@ -538,6 +538,26 @@ async function savePdf(pdf, file) {
   }
   pdf.save(file); return true;
 }
+// elenco in Excel: si apre uguale su Mac (Numbers o Excel) e Windows, accenti compresi
+async function exportExcel(arr) {
+  pdfMsg("Preparo il file Excel…");
+  try {
+    if (!window.XLSX) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"; s.onload = res; s.onerror = () => rej(new Error("serve internet")); document.head.append(s); });
+    const rows = [...arr].sort((a, b) => (a.artist || "").localeCompare(b.artist || "", "it", { sensitivity: "base" }) || (a.year || "").localeCompare(b.year || "") || (a.title || "").localeCompare(b.title || "", "it"))
+      .map(a => ({ Artista: a.artist || "", Titolo: a.title || "", Anno: /^\d{4}$/.test(a.year || "") ? +a.year : (a.year || "") }));
+    const ws = XLSX.utils.json_to_sheet(rows, { header: ["Artista", "Titolo", "Anno"] });
+    ws["!cols"] = [{ wch: Math.min(40, Math.max(12, ...rows.map(r => r.Artista.length))) }, { wch: Math.min(60, Math.max(12, ...rows.map(r => r.Titolo.length))) }, { wch: 6 }];
+    ws["!autofilter"] = { ref: ws["!ref"] };
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Dischi");
+    const who = (window.CAT?.owner?.name || "Catalogo").replace(/[^\p{L}\p{N} ._-]+/gu, " ").trim();
+    const file = `Elenco dischi ${who} ${new Date().toISOString().slice(0, 10)}.xlsx`;
+    if (TAURI?.dialog?.save && TAURI?.fs?.writeFile) {
+      const path = await TAURI.dialog.save({ defaultPath: file, filters: [{ name: "Excel", extensions: ["xlsx"] }] });
+      if (path) await TAURI.fs.writeFile(path, new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" })));
+    } else XLSX.writeFile(wb, file);
+    pdfMsg(`Excel pronto: ${rows.length} dischi.`, true);
+  } catch (e) { pdfMsg("Non sono riuscito a creare il file Excel: " + e.message, true); }
+}
 // se l'app non si è aperta: avviso con un link, senza far cambiare pagina al catalogo
 function playFallback(name, url) {
   let b = document.getElementById("playfb");
@@ -702,6 +722,7 @@ $("#sort").onchange = list;
 $("#grid").onclick = e => { const c = e.target.closest(".card"); if (c) location.hash = c.dataset.id; };
 $("#home").onclick = () => { location.hash = ""; };
 $("#printAll").onclick = () => printPages(coll(), "all");
+$("#xlsAll").onclick = () => exportExcel(coll());
 $("#printNew").onclick = () => printPages(coll(), "new");
 $("#printIdx").onclick = () => printPages(coll(), "index");
 addEventListener("hashchange", () => location.hash.length > 1 ? show(decodeURIComponent(location.hash.slice(1))) : home());
@@ -709,7 +730,30 @@ $("#printFilt").onclick = () => { if (!cur.length) return; printPages(cur, mode 
 $("#vGrid").onclick = () => setView("grid");
 $("#vList").onclick = () => setView("list");
 // pannello impostazioni
-const openP = o => { $("#panel").hidden = $("#scrim").hidden = !o; $("#gear").setAttribute("aria-expanded", o); if (o) $("#closeP").focus(); };
+// impostazioni divise in schede: su computer e iPad in orizzontale una finestra al centro, sul telefono un pannello
+const PTABS = [
+  ["account", "Account", s => s.id === "acct" || /Invita/.test(s.textContent)],
+  ["coll", "Collezione", s => /La collezione|Catalogo in PDF|Riproduci con|Elenco in Excel/.test(s.querySelector("h3")?.textContent || "")],
+  ["look", "Aspetto", s => /Vista all'apertura|Grandezza|Testi|Tema|Colore|Effetti/.test(s.querySelector("h3")?.textContent || "")],
+  ["kiosk", "Vetrina e iPad", s => /vetrina|iPad/i.test(s.querySelector("h3")?.textContent || "")],
+];
+let pTab = "account";
+function layoutPanel() {
+  const P = $("#panel");
+  let nav = P.querySelector(".ptabs");
+  if (!nav) {
+    nav = document.createElement("nav"); nav.className = "ptabs";
+    nav.innerHTML = PTABS.map(([k, t]) => `<button type="button" data-tab="${k}">${t}</button>`).join("");
+    P.querySelector(".phead").after(nav);
+    nav.onclick = e => { const b = e.target.closest("[data-tab]"); if (b) { pTab = b.dataset.tab; layoutPanel(); P.scrollTop = 0; } };
+    const body = document.createElement("div"); body.className = "pbody"; nav.after(body);
+  }
+  const body = P.querySelector(".pbody");
+  P.querySelectorAll(":scope > section").forEach(s => body.append(s));   // anche la sezione Account aggiunta dopo
+  body.querySelectorAll(":scope > section").forEach(s => { const t = PTABS.find(([, , f]) => f(s)); s.dataset.tab = t ? t[0] : "coll"; s.hidden = s.dataset.tab !== pTab; });
+  nav.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === pTab));
+}
+const openP = o => { if (o) layoutPanel(); $("#panel").hidden = $("#scrim").hidden = !o; $("#gear").setAttribute("aria-expanded", o); if (o) $("#closeP").focus(); };
 $("#gear").onclick = () => openP(true);
 $("#closeP").onclick = $("#scrim").onclick = () => openP(false);
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("#panel").hidden) openP(false); });

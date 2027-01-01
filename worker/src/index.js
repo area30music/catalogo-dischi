@@ -35,7 +35,7 @@ async function currentUser(req, env) {
   const token = h.startsWith("Bearer ") ? h.slice(7) : "";
   if (!token) return null;
   const row = await env.DB.prepare(
-    "SELECT u.id, u.username, u.name, u.admin, s.expires FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?"
+    "SELECT u.id, u.username, u.name, u.admin, u.email, s.expires FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?"
   ).bind(token).first();
   if (!row || row.expires < Date.now()) return null;
   return { id: row.id, username: row.username, name: row.name, admin: !!row.admin, token };
@@ -48,7 +48,20 @@ async function newSession(env, userId) {
   return token;
 }
 
-async function createUser(env, { username, name, password, admin }) {
+const cleanEmail = s => (s || "").toString().trim().toLowerCase().slice(0, 120);
+const okEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s);
+async function emailTaken(env, email, exceptId) {
+  const r = await env.DB.prepare("SELECT id FROM users WHERE lower(email) = ?").bind(email).first();
+  return r && r.id !== exceptId;
+}
+async function createUser(env, { username, name, password, admin, email }) {
+  email = cleanEmail(email);
+  if (email) {
+    if (!okEmail(email)) throw new Error("La mail non sembra giusta.");
+    if (await emailTaken(env, email)) throw new Error("Esiste già un account con questa mail.");
+    // nome utente interno ricavato dalla mail (non serve più per entrare)
+    if (!username) { const base = cleanUser(email.split("@")[0]) || "utente"; username = base; for (let k = 2; await env.DB.prepare("SELECT 1 FROM users WHERE username = ?").bind(username).first(); k++) username = base + k; }
+  }
   username = cleanUser(username);
   if (username.length < 2) throw new Error("Il nome utente deve avere almeno 2 caratteri (lettere e numeri).");
   if ((password || "").length < 6) throw new Error("La password deve avere almeno 6 caratteri.");
@@ -56,8 +69,8 @@ async function createUser(env, { username, name, password, admin }) {
   if (exists) throw new Error("Esiste già un utente con questo nome.");
   const salt = randomHex(16);
   const pass_hash = await hashPassword(password, salt);
-  const r = await env.DB.prepare("INSERT INTO users (username, name, pass_hash, salt, admin, created) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(username, (name || username).toString().slice(0, 60), pass_hash, salt, admin ? 1 : 0, new Date().toISOString()).run();
+  const r = await env.DB.prepare("INSERT INTO users (username, name, pass_hash, salt, admin, created, email) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(username, (name || username).toString().slice(0, 60), pass_hash, salt, admin ? 1 : 0, new Date().toISOString(), email || null).run();
   return { id: r.meta.last_row_id, username };
 }
 
@@ -275,11 +288,14 @@ export default {
 
       if (p === "/api/login" && req.method === "POST") {
         const b = await body();
-        const row = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(cleanUser(b.username)).first();
+        // si entra con la mail (o, per chi non l'ha ancora, con il vecchio nome utente)
+        const who = (b.email || b.username || "").toString().trim();
+        const row = who.includes("@") ? await env.DB.prepare("SELECT * FROM users WHERE lower(email) = ?").bind(cleanEmail(who)).first()
+          : await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(cleanUser(who)).first();
         const ok = row && sameText(await hashPassword(b.password || "", row.salt), row.pass_hash);
-        if (!ok) { await new Promise(r => setTimeout(r, 700)); return err("Nome utente o password sbagliati.", 401); }
+        if (!ok) { await new Promise(r => setTimeout(r, 700)); return err("Mail o password sbagliate.", 401); }
         await env.DB.prepare("DELETE FROM sessions WHERE expires < ?").bind(Date.now()).run();
-        return json({ token: await newSession(env, row.id), user: { username: row.username, name: row.name, admin: !!row.admin } });
+        return json({ token: await newSession(env, row.id), user: { username: row.username, name: row.name, admin: !!row.admin, email: row.email || "" } });
       }
 
       // ricerca copertine e dati (libera: è solo una ricerca su Deezer e iTunes)
@@ -313,12 +329,22 @@ export default {
 
       // chiave dell'account Discogs creato apposta per il sito: la usa il dispositivo, perché Discogs non risponde ai server di Cloudflare
       if (p === "/api/discogs-key") return json({ token: env.DISCOGS_TOKEN || "" });
-      if (p === "/api/me") return json({ user: { username: me.username, name: me.name, admin: me.admin } });
+      if (p === "/api/me") return json({ user: { username: me.username, name: me.name, admin: me.admin, email: me.email || "" } });
+      // cambio della propria mail (serve la password)
+      if (p === "/api/email" && req.method === "POST") {
+        const b = await body(), email = cleanEmail(b.email);
+        const row = await env.DB.prepare("SELECT salt, pass_hash FROM users WHERE id = ?").bind(me.id).first();
+        if (!sameText(await hashPassword(b.password || "", row.salt), row.pass_hash)) return err("La password non è giusta.", 401);
+        if (!okEmail(email)) return err("La mail non sembra giusta.");
+        if (await emailTaken(env, email, me.id)) return err("Questa mail è già usata da un altro account.");
+        await env.DB.prepare("UPDATE users SET email = ? WHERE id = ?").bind(email, me.id).run();
+        return json({ ok: true, email });
+      }
 
       // profili: solo l'amministratore vede gli altri account
       if (p === "/api/users" && req.method === "GET") {
         if (!me.admin) return json([{ username: me.username, name: me.name, count: (await env.DB.prepare("SELECT COUNT(*) AS n FROM albums WHERE user_id = ?").bind(me.id).first()).n }]);
-        const r = await env.DB.prepare("SELECT u.username, u.name, u.admin, u.created, (SELECT COUNT(*) FROM albums a WHERE a.user_id = u.id) AS count FROM users u ORDER BY u.id").all();
+        const r = await env.DB.prepare("SELECT u.username, u.name, u.admin, u.created, u.email, (SELECT COUNT(*) FROM albums a WHERE a.user_id = u.id) AS count FROM users u ORDER BY u.id").all();
         return json(r.results);
       }
       // dischi: i tuoi; l'amministratore può guardare anche quelli degli altri
@@ -356,8 +382,19 @@ export default {
       if (p === "/api/users" && req.method === "POST") {
         if (!me.admin) return err("Solo l'amministratore può creare profili.", 403);
         const b = await body();
-        try { const u = await createUser(env, { username: b.username, name: b.name, password: b.password, admin: false }); return json({ ok: true, user: u }); }
+        try { const u = await createUser(env, { username: b.username, name: b.name, password: b.password, email: b.email, admin: false }); return json({ ok: true, user: u }); }
         catch (e) { return err(e.message); }
+      }
+      // l'amministratore imposta la mail di un profilo
+      if (p.startsWith("/api/users/") && p.endsWith("/email") && req.method === "POST") {
+        if (!me.admin) return err("Solo l'amministratore può cambiare la mail degli altri profili.", 403);
+        const who = cleanUser(decodeURIComponent(p.slice(11, -6))), b = await body(), email = cleanEmail(b.email);
+        const u = await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(who).first();
+        if (!u) return err("Profilo non trovato.", 404);
+        if (email && !okEmail(email)) return err("La mail non sembra giusta.");
+        if (email && await emailTaken(env, email, u.id)) return err("Questa mail è già usata da un altro account.");
+        await env.DB.prepare("UPDATE users SET email = ? WHERE id = ?").bind(email || null, u.id).run();
+        return json({ ok: true });
       }
       // l'amministratore reimposta la password di un altro profilo (se l'ha dimenticata)
       if (p.startsWith("/api/users/") && p.endsWith("/password") && req.method === "POST") {

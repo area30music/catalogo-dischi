@@ -117,8 +117,8 @@ async function loadCollection(username) {
 function drawAccount() {
   let sec = $("#acct");
   if (!sec) {
-    sec = document.createElement("section"); sec.id = "acct";
-    $("#panel .phead").after(sec);
+    sec = document.createElement("section"); sec.id = "acct"; sec.dataset.tab = "account";
+    const body = $("#panel .pbody"); if (body) body.prepend(sec); else $("#panel .phead").after(sec);
   }
   if (!API) { sec.innerHTML = ""; return; }
   if (!me) {
@@ -129,13 +129,14 @@ function drawAccount() {
   }
   const coll = me.admin && users.length > 1 ? `<h3>Collezioni (solo tu le vedi tutte)</h3><div class="opts wrap" id="collOpts">${users.map(u => `<button data-u="${esc(u.username)}" aria-pressed="${C.owner?.username === u.username}">${esc(u.name)} <small>${u.count}</small></button>`).join("")}</div>` : "";
   sec.innerHTML = `<h3>Account</h3>
-    <p class="pnote">Sei entrato come <b>${esc(me.name)}</b> (nome utente <b>${esc(me.username)}</b>)${me.admin ? " · amministratore" : ""}${C.owner && !C.owner.mine ? ` · stai guardando la collezione di <b>${esc(C.owner.name)}</b>` : ""}</p>
+    <p class="pnote">Sei entrato come <b>${esc(me.name)}</b> (${me.email ? `mail <b>${esc(me.email)}</b>` : `<b>nessuna mail collegata</b>`})${me.admin ? " · amministratore" : ""}${C.owner && !C.owner.mine ? ` · stai guardando la collezione di <b>${esc(C.owner.name)}</b>` : ""}</p>
     <div class="alist">
       ${canEdit() ? `<button data-act="add">＋ Aggiungi un disco</button>
       <button data-act="covers">Trova le copertine mancanti</button>
       <button data-act="better">Migliora le copertine (cerca quelle ufficiali più belle)</button>
       <button data-act="import">Importa dischi da file (Numbers, Excel, CSV, testo o Music Buddy)</button>` : `<button data-u-back="1">Torna alla mia collezione</button>`}
       ${me.admin ? `<button data-act="users">Profili e utenti</button>` : ""}
+      <button data-act="email">✉️ Mail per entrare: ${me.email ? "cambia" : "collega"}</button>
       <button data-act="password">🔑 Password: vedi e cambia</button>
       <button data-act="logout">Esci</button>
     </div>
@@ -159,7 +160,8 @@ function loginForm(setup) {
     ${setup ? `<p class="pnote">Avrai un catalogo tutto tuo: i tuoi dischi li vedi solo tu.</p>` : `<p class="pnote">Non hai ancora un account? <button type="button" class="linkbtn" data-act="register">Crealo qui</button></p>`}
     <form id="lf" class="form">
       ${setup ? `<label>Il tuo nome<input name="name" autocomplete="name" required placeholder="Gabriele"></label>` : ""}
-      <label>Nome utente<input name="username" autocomplete="username" autocapitalize="none" required placeholder="gabriele"></label>
+      ${setup ? `<label>Email<input name="email" type="email" autocomplete="email" autocapitalize="none" required placeholder="nome@esempio.it"></label>`
+        : `<label>Email<input name="email" autocomplete="username" autocapitalize="none" required placeholder="nome@esempio.it"></label><p class="pnote">Se non hai ancora collegato una mail, scrivi qui il tuo vecchio nome utente.</p>`}
       <label>Password<input name="password" type="password" autocomplete="${setup ? "new-password" : "current-password"}" required minlength="6"></label>
       <p class="ferr" id="lerr"></p>
       <div class="mact"><button class="btn" type="submit">${setup ? "Crea account" : "Entra"}</button><button class="btn ghost" type="button" data-close>Annulla</button></div>
@@ -175,7 +177,8 @@ function loginForm(setup) {
       closeModal(); toast("Ciao " + me.name + "!");
       users = await api("/api/users").catch(() => []);
       await loadCollection(me.username);
-      if (!C.D.length) setTimeout(() => toast("Il tuo catalogo è pronto: aggiungi il primo disco o importa il CSV di Music Buddy."), 1200);
+      if (!C.D.length) setTimeout(() => toast("Il tuo catalogo è pronto: aggiungi il primo disco o importa i tuoi file."), 1200);
+      if (!setup && !me.email) setTimeout(() => toast("Collega una mail al tuo account dall'ingranaggio: da ora si entra con la mail."), 2500);
     } catch (err) { $("#lerr").textContent = err.message; busy(btn, false); }
   };
 }
@@ -816,13 +819,13 @@ function importForm() {
 async function usersForm() {
   users = await api("/api/users").catch(() => users);
   const m = modal(`<h2>Profili e utenti</h2>
-    <ul class="ulist">${users.map(u => `<li><b>${esc(u.name)}</b> <span>@${esc(u.username)} · ${u.count} dischi</span>${u.username !== me.username ? `<button class="mini ghost" data-reset="${esc(u.username)}" data-name="${esc(u.name)}">Nuova password</button><button class="mini ghost" data-del="${esc(u.username)}">Elimina</button>` : ""}</li>`).join("")}</ul>
+    <ul class="ulist">${users.map(u => `<li><b>${esc(u.name)}</b> <span>${u.email ? esc(u.email) : "<i>nessuna mail</i>"} · ${u.count} dischi</span><button class="mini ghost" data-mail="${esc(u.username)}" data-name="${esc(u.name)}" data-cur="${esc(u.email || "")}">Mail</button>${u.username !== me.username ? `<button class="mini ghost" data-reset="${esc(u.username)}" data-name="${esc(u.name)}">Nuova password</button><button class="mini ghost" data-del="${esc(u.username)}">Elimina</button>` : ""}</li>`).join("")}</ul>
     <h3>Nuovo profilo</h3>
     <form id="uf" class="form">
       <label>Nome<input name="name" required placeholder="Tony"></label>
-      <label>Nome utente<input name="username" required autocapitalize="none" placeholder="tony"></label>
+      <label>Mail<input name="email" type="email" required autocapitalize="none" placeholder="tony@esempio.it"></label>
       <label>Password provvisoria<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
-      <p class="pnote">Dagli nome utente e password: entrando potrà cambiarla e caricare i suoi dischi.</p>
+      <p class="pnote">Dagli mail e password: entrando potrà cambiarla e caricare i suoi dischi.</p>
       <p class="ferr" id="uerr"></p>
       <div class="mact"><button class="btn" type="submit">Crea profilo</button><button class="btn ghost" type="button" data-close>Chiudi</button></div>
     </form>`, "small");
@@ -832,6 +835,14 @@ async function usersForm() {
     catch (err) { $("#uerr").textContent = err.message; }
   };
   m.querySelector(".ulist").onclick = async e => {
+    const ml = e.target.closest("[data-mail]");
+    if (ml) {
+      const v = prompt("Mail per entrare di " + ml.dataset.name + ":", ml.dataset.cur || "");
+      if (v === null) return;
+      try { await api("/api/users/" + encodeURIComponent(ml.dataset.mail) + "/email", { method: "POST", body: { email: v.trim() } }); toast("Mail di " + ml.dataset.name + " salvata."); if (ml.dataset.mail === me.username) { me.email = v.trim().toLowerCase(); ls.set("utente", me); } usersForm(); }
+      catch (err) { toast(err.message, 1); }
+      return;
+    }
     const r = e.target.closest("[data-reset]"); if (r) return resetForm(r.dataset.reset, r.dataset.name);
     const b = e.target.closest("[data-del]"); if (!b) return;
     if (!await ask(`Eliminare il profilo ${b.dataset.del} e tutti i suoi dischi?`, "Elimina", 1)) return usersForm();
@@ -843,7 +854,7 @@ function passwordForm() {
   const m = modal(`<h2>La tua password</h2>
     <p class="pnote">Per sicurezza la password viene salvata cifrata: nemmeno il sito la conosce, quindi non si può leggere quella vecchia. Puoi però scriverla qui, vederla con "Mostra" e cambiarla quando vuoi.</p>
     <form id="pf" class="form">
-    <label>Nome utente<input value="${esc(me?.username || "")}" readonly></label>
+    <label>Mail<input value="${esc(me?.email || me?.username || "")}" readonly></label>
     <label>Password attuale<input name="old" type="password" required autocomplete="current-password"></label>
     <label>Nuova password<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
     <p class="pnote">Almeno 6 caratteri. Se l'hai dimenticata, chiedi all'amministratore di reimpostarla.</p>
@@ -853,6 +864,20 @@ function passwordForm() {
     e.preventDefault();
     try { await api("/api/password", { method: "POST", body: Object.fromEntries(new FormData(e.target)) }); closeModal(); toast("Password cambiata."); }
     catch (err) { $("#perr").textContent = err.message; }
+  };
+}
+function emailForm() {
+  const m = modal(`<h2>La tua mail</h2>
+    <p class="pnote">È la mail con cui entri nel catalogo, anche dalle app per Mac e Windows. Il nome della tua collezione non cambia.</p>
+    <form id="ef2" class="form">
+    <label>Mail<input name="email" type="email" required autocapitalize="none" value="${esc(me?.email || "")}" placeholder="nome@esempio.it"></label>
+    <label>Password attuale<input name="password" type="password" required autocomplete="current-password"></label>
+    <p class="ferr" id="eerr"></p>
+    <div class="mact"><button class="btn" type="submit">Salva</button><button class="btn ghost" type="button" data-close>Annulla</button></div></form>`, "small");
+  m.querySelector("#ef2").onsubmit = async e => {
+    e.preventDefault();
+    try { const r = await api("/api/email", { method: "POST", body: Object.fromEntries(new FormData(e.target)) }); me.email = r.email; ls.set("utente", me); closeModal(); toast("Mail salvata: da ora entri con " + r.email); drawAccount(); }
+    catch (err) { $("#eerr").textContent = err.message; }
   };
 }
 function resetForm(username, name) {
@@ -881,6 +906,7 @@ document.addEventListener("click", e => {
   else if (act === "import") importForm();
   else if (act === "bought") bought(b.dataset.id);
   else if (act === "covers") { $("#panel").hidden || $("#closeP").click(); findCovers(); }
+  else if (act === "email") emailForm();
   else if (act === "better") { $("#panel").hidden || $("#closeP").click(); findCovers(true); }
   else if (act === "users") usersForm();
   else if (act === "password") passwordForm();
