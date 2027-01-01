@@ -49,16 +49,32 @@ let genre = "";
 let genres = [];
 // dischi da controllare: quelli caricati da una lista che non sono stati trovati con sicurezza
 const toCheck = a => /da controllare/i.test(a.notes || "");
-const CHECK = "\u0001check";
+const CHECK = "\u0001check", CAT_P = "\u0002";
+// categoria della lista da cui arriva il disco (es. "LP", "Maxi single anni 80")
+const listCat = a => a.lista || ((a.notes || "").match(/Lista: ([^.]+)\./) || [])[1] || "";
+const catOrder = c => /^lp$/i.test(c) ? "0" : (c.match(/(\d{2,4})/) ? "1" + String(+(RegExp.$1.length === 2 ? "19" + RegExp.$1 : RegExp.$1)).padStart(4, "0") : "2" + c);
+let chipKind = (() => { try { return localStorage.getItem("chipKind") || "cat"; } catch { return "cat"; } })();
 const drawChips = () => {
-  genres = [...new Set(D.filter(a => !!a.wish === (mode === "wish")).flatMap(a => (a.genres||"").split(", ").filter(Boolean)))].sort();
-  const nc = D.filter(a => !!a.wish === (mode === "wish") && toCheck(a)).length;
+  const mine = D.filter(a => !!a.wish === (mode === "wish"));
+  genres = [...new Set(mine.flatMap(a => (a.genres||"").split(", ").filter(Boolean)))].sort();
+  const cats = [...new Set(mine.map(listCat).filter(Boolean))].sort((x, y) => catOrder(x).localeCompare(catOrder(y)));
+  const nc = mine.filter(toCheck).length;
+  const kind = cats.length ? chipKind : "gen";
   if (genre === CHECK && !nc) genre = "";
-  $("#chips").innerHTML = (nc ? `<button class="chip warn" data-g="${CHECK}" aria-pressed="${genre === CHECK}">⚠ Da controllare (${nc})</button>` : "") +
-    ["", ...genres].map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g===genre}">${g?esc(g):"Tutti"}</button>`).join("");
+  if (genre.startsWith(CAT_P) && (!cats.includes(genre.slice(1)) || kind !== "cat")) genre = "";
+  if (genre && genre !== CHECK && !genre.startsWith(CAT_P) && kind === "cat") genre = "";
+  // con le categorie: selettore "Categoria | Genere" accanto a "Tutti", e sotto le voci scelte
+  const sw = cats.length ? `<span class="chipsw"><button data-kind="cat" aria-pressed="${kind === "cat"}">Categoria</button><button data-kind="gen" aria-pressed="${kind === "gen"}">Genere</button></span>` : "";
+  $("#chips").innerHTML = (nc ? `<button class="chip warn" data-g="${CHECK}" aria-pressed="${genre === CHECK}">⚠ Da controllare (${nc})</button>` : "") + sw +
+    `<button class="chip" data-g="" aria-pressed="${!genre}">Tutti</button>` +
+    (kind === "cat" ? cats.map(c => `<button class="chip cat" data-g="${esc(CAT_P + c)}" aria-pressed="${genre === CAT_P + c}">${esc(c)}</button>`).join("")
+      : genres.map(g => `<button class="chip" data-g="${esc(g)}" aria-pressed="${g===genre}">${esc(g)}</button>`).join(""));
 };
 drawChips();
-$("#chips").onclick = e => { const c = e.target.closest(".chip"); if (!c) return; genre = c.dataset.g; drawChips(); list(); };
+$("#chips").onclick = e => {
+  const k = e.target.closest("[data-kind]");
+  if (k) { chipKind = k.dataset.kind; try { localStorage.setItem("chipKind", chipKind); } catch {} if (genre !== CHECK) genre = ""; drawChips(); list(); return; }
+  const c = e.target.closest(".chip"); if (!c) return; genre = c.dataset.g; drawChips(); list(); };
 
 let cur = D, view = "grid";
 // impostazioni salvate nel browser
@@ -93,9 +109,12 @@ function applyS() {
 let flowIdx = 0;
 function drawFlow() {
   const t = $("#track");
-  t.innerHTML = cur.map((a,i) => `<button class="fl" data-i="${i}" data-id="${esc(a.id)}" aria-label="${esc(a.artist+' – '+a.title)}">${rec(a)}<div class="refl" aria-hidden="true"><div class="sleeve">${img(a)}</div></div></button>`).join("");
+  // i dischi sono caselle vuote: la copertina la metto solo a quelli vicini al centro (veloce anche con migliaia di dischi)
+  t.innerHTML = cur.map((a,i) => `<button class="fl" data-i="${i}" data-id="${esc(a.id)}" aria-label="${esc(a.artist+' – '+a.title)}"></button>`).join("");
+  FL.vis = new Set(); FL.step = 0; FL.on = -1;
   $("#scrub").max = Math.max(0, cur.length - 1);
   flowIdx = Math.min(flowIdx, Math.max(0, cur.length - 1));
+  for (let i = Math.max(0, flowIdx - 7); i <= Math.min(cur.length - 1, flowIdx + 7); i++) fillFl(t.children[i], i);
   $("#now").innerHTML = "";   // così il titolo sotto si aggiorna sempre con i dischi nuovi
   requestAnimationFrame(() => { fitFlow(); goFlow(flowIdx, false); shape(); });
   setTimeout(() => { if (view === "flow") { fitFlow(); goFlow(flowIdx, false); shape(); } }, 800);  // dopo che la parte in alto ha preso la sua misura
@@ -126,27 +145,36 @@ function goFlow(i, smooth = true) {
   t.scrollTo({ left: el.offsetLeft - (t.clientWidth - el.offsetWidth) / 2, behavior: smooth ? "smooth" : "auto" });
 }
 let raf = 0;
+const FL = { vis: new Set(), step: 0, x0: 0, on: -1 };
+const fillFl = (el, i) => { if (!el._f && cur[i]) { el.innerHTML = `${rec(cur[i])}<div class="refl" aria-hidden="true"><div class="sleeve">${img(cur[i])}</div></div>`; el._f = 1; } };
 function shape() {
   raf = 0;
-  const t = $("#track"), mid = t.scrollLeft + t.clientWidth / 2;
-  let best = 0, bd = 1e9;
-  [...t.children].forEach((el, i) => {
-    const c = el.offsetLeft + el.offsetWidth / 2, d = (c - mid) / el.offsetWidth;
-    const ad = Math.abs(d);
-    if (ad < bd) { bd = ad; best = i; }
-    if (ad > 6) { el.style.transform = ""; el.style.visibility = "hidden"; return; }
+  const t = $("#track"), kids = t.children, n = kids.length; if (!n) { if (!$("#now").innerHTML) setNow(0); return; }
+  // passo tra un disco e l'altro (tutti uguali): così non misuro ogni disco a ogni movimento
+  if (!FL.step || FL.w !== kids[0].offsetWidth) { FL.w = kids[0].offsetWidth; FL.x0 = kids[0].offsetLeft; FL.step = n > 1 ? kids[1].offsetLeft - FL.x0 : FL.w; }
+  const mid = t.scrollLeft + t.clientWidth / 2;
+  const best = Math.max(0, Math.min(n - 1, Math.round((mid - FL.x0 - FL.w / 2) / FL.step)));
+  const lo = Math.max(0, best - 7), hi = Math.min(n - 1, best + 7), now = new Set();
+  for (let i = lo; i <= hi; i++) {
+    const el = kids[i]; fillFl(el, i); now.add(i);
+    const d = (FL.x0 + i * FL.step + FL.w / 2 - mid) / FL.w, ad = Math.abs(d);
+    if (ad > 6) { el.style.visibility = "hidden"; continue; }
     el.style.visibility = "";
     const k = Math.max(-1, Math.min(1, d));
     el.style.transform = `translateX(${-k * 18}%) rotateY(${-k * 52}deg) translateZ(${-Math.min(ad, 1.5) * 140}px)`;
     el.style.zIndex = String(100 - Math.round(ad * 10));
     el.style.opacity = ad > .5 ? String(Math.max(.35, 1 - ad * .2).toFixed(2)) : "";
-  });
+  }
+  FL.vis.forEach(i => { if (!now.has(i) && kids[i]) { kids[i].style.visibility = "hidden"; kids[i].style.transform = ""; } });
+  FL.vis = now;
   if (best !== flowIdx || !$("#now").innerHTML) setNow(best);
 }
 function setNow(i) {
   flowIdx = i;
   const a = cur[i]; if (!a) { $("#now").innerHTML = "<p>Nessun disco trovato.</p>"; return; }
-  [...$("#track").children].forEach((el, j) => el.classList.toggle("on", j === i));
+  const kids = $("#track").children;
+  if (FL.on >= 0 && kids[FL.on]) kids[FL.on].classList.remove("on");
+  if (kids[i]) kids[i].classList.add("on"); FL.on = i;
   $("#now").innerHTML = `<small>${i + 1} di ${cur.length}</small><h2>${esc(a.title)}</h2><p>${esc(a.artist)}${a.year ? " · " + esc(a.year) : ""}</p>`;
   $("#scrub").value = i;
 }
@@ -155,7 +183,8 @@ function setNow(i) {
 const SH = { items: [], f: 0, ft: 0, A: 0, At: 0, s: 0, x: 0, d: 14, C: 300, pad: 24, run: 0, edge: 0, closeT: 0 };
 function drawShelf() {
   const row = $("#row");
-  row.innerHTML = cur.map((a, i) => `<div class="sp" data-i="${i}" style="${col(a)};${a.cover ? `--img:url('${esc(a.cover).replace(/'/g, "%27")}')` : ""}"><div class="sb"><span>${esc(a.artist)}<i>&nbsp;·&nbsp;${esc(a.title)}</i></span></div><div class="cv" style="display:none">${img(a)}</div></div>`).join("");
+  // immagini solo per i dorsi visibili e le copertine aperte (con migliaia di dischi caricarle tutte bloccava tutto)
+  row.innerHTML = cur.map((a, i) => `<div class="sp" data-i="${i}" style="${col(a)}"><div class="sb"><span>${esc(a.artist)}<i>&nbsp;·&nbsp;${esc(a.title)}</i></span></div><div class="cv" style="display:none"></div></div>`).join("");
   SH.items = [...row.children]; nowI = -1;
   SH.f = SH.ft = Math.min(SH.ft, Math.max(0, cur.length - 1));
   measure(); kick();
@@ -201,11 +230,12 @@ function frame() {
     const el = SH.items[i], left = X[i] + off;
     // fuori dallo schermo: nascosto e non ridisegnato
     if (left > SH.W + 20 || left + w[i] + C < -20) { if (el._v !== 0) { el.style.visibility = "hidden"; el._v = 0; } if (el._o) { el.lastChild.style.display = "none"; el.classList.remove("op"); el._o = false; } continue; }
-    if (el._v !== 1) { el.style.visibility = ""; el._v = 1; }
+    if (el._v !== 1) { el.style.visibility = ""; el._v = 1; if (!el._im && cur[i]?.cover) { el.style.setProperty("--img", `url('${cur[i].cover.replace(/'/g, "%27")}')`); el._im = 1; } }
     const L = Math.round(left * 2) / 2;
     const open = o[i] > .004;
     if (el._x !== L || el._o !== open) { el.style.transform = open ? `translate3d(${L}px,0,0)` : `translateX(${L}px)`; el._x = L; }
     // le copertine dei dischi chiusi non si disegnano proprio: è questo che rende fluido lo scaffale sugli iPad meno recenti
+    if (open && !el._cv) { el.lastChild.innerHTML = img(cur[i]); el._cv = 1; }
     if (open !== el._o) { el.lastChild.style.display = open ? "" : "none"; el.classList.toggle("op", open); el._o = open; }
     if (open) {
       const ang = Math.round((89 - 52 * o[i]) * 4) / 4;
@@ -358,12 +388,40 @@ function setView(v) {
   $("#shelfv").hidden = v !== "shelf";
   if (v === "flow") drawFlow();
   if (v === "shelf") requestAnimationFrame(drawShelf);
+  if ((v === "grid" || v === "list") && gridDirty) drawGrid();
   applyS();
 }
 
+// griglia ed elenco: disegnati solo quando si vedono, e a blocchi mentre si scorre
+// (con migliaia di dischi disegnarli tutti insieme bloccava la pagina per secondi)
+let gridDirty = true, gridShown = 0, gridIO = null;
+const cardHTML = a => `<button class="card" data-id="${esc(a.id)}">${rec(a)}<div class="ct"><h3>${esc(a.title)}</h3><p>${esc(a.artist)}${a.year?" · "+esc(a.year):""}${+a.discs>1?`<span class="badge">${esc(a.discs)} LP</span>`:""}</p></div><span class="yr">${esc(a.year)}</span></button>`;
+function moreGrid(n) {
+  const g = $("#grid"), r = cur, end = Math.min(r.length, gridShown + n);
+  g.querySelector(".gmore")?.remove();
+  g.insertAdjacentHTML("beforeend", r.slice(gridShown, end).map(cardHTML).join(""));
+  const start = gridShown; gridShown = end;
+  if (io && S.anim && !matchMedia("(prefers-reduced-motion: reduce)").matches && start < 60) [...g.children].slice(start).forEach((c, i) => { c.classList.add("reveal"); c.style.transitionDelay = (i % 6) * 40 + "ms"; io.observe(c); });
+  if (gridShown < r.length) {
+    g.insertAdjacentHTML("beforeend", `<div class="gmore" style="grid-column:1/-1;height:1px"></div>`);
+    gridIO = gridIO || ("IntersectionObserver" in window ? new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) moreGrid(180); }, { rootMargin: "1200px 0px" }) : null);
+    if (gridIO) gridIO.observe(g.querySelector(".gmore")); else moreGrid(r.length);
+  }
+}
+function drawGrid() {
+  gridDirty = false; gridShown = 0;
+  const g = $("#grid"), r = cur;
+  if (gridIO) gridIO.disconnect();
+  if (!r.length) {
+    g.innerHTML = mode === "wish" && !wishes().length ? `<div class="empty-state" style="grid-column:1/-1"><h2>La lista dei desideri è vuota</h2><p>Segna qui i dischi che vuoi comprare: quando li prendi, un tocco e passano nella collezione.</p>${window.CAT?.canEdit?.() ? `<div class="mact"><button class="btn" data-act="add">＋ Aggiungi un desiderio</button></div>` : ""}</div>` : `<p class="empty">Nessun disco trovato.</p>`;
+    return;
+  }
+  g.innerHTML = "";
+  moreGrid(120);
+}
 function list() {
   const q = $("#q").value.trim().toLowerCase(), s = $("#sort").value;
-  let r = D.filter(a => !!a.wish === (mode === "wish") && (!genre || (genre === CHECK ? toCheck(a) : a.genres.includes(genre))) &&
+  let r = D.filter(a => !!a.wish === (mode === "wish") && (!genre || (genre === CHECK ? toCheck(a) : genre.startsWith(CAT_P) ? listCat(a) === genre.slice(1) : a.genres.includes(genre))) &&
     (!q || (a.artist+" "+a.title+" "+a.groups.map(x=>x.tracks.map(t=>t[1]).join(" ")).join(" ")).toLowerCase().includes(q)));
   if (s === "year") r = [...r].sort((a,b)=>(a.year||"9999").localeCompare(b.year||"9999"));
   if (s === "added") r = [...r].sort((a,b)=>b.added.localeCompare(a.added));
@@ -372,10 +430,8 @@ function list() {
   $("#count").textContent = r.length === tot0 ? "" : `${r.length} dischi trovati`;
   if (view === "flow") drawFlow();
   if (view === "shelf") drawShelf();
-  $("#grid").innerHTML = r.length ? r.map(a => `<button class="card" data-id="${esc(a.id)}">${rec(a)}<div class="ct"><h3>${esc(a.title)}</h3><p>${esc(a.artist)}${a.year?" · "+esc(a.year):""}${+a.discs>1?`<span class="badge">${esc(a.discs)} LP</span>`:""}</p></div><span class="yr">${esc(a.year)}</span></button>`).join("")
-    : mode === "wish" && !wishes().length ? `<div class="empty-state" style="grid-column:1/-1"><h2>La lista dei desideri è vuota</h2><p>Segna qui i dischi che vuoi comprare: quando li prendi, un tocco e passano nella collezione.</p>${window.CAT?.canEdit?.() ? `<div class="mact"><button class="btn" data-act="add">＋ Aggiungi un desiderio</button></div>` : ""}</div>`
-    : `<p class="empty">Nessun disco trovato.</p>`;
-  reveal();
+  gridDirty = true;
+  if (view === "grid" || view === "list") drawGrid();
 }
 // comparsa delle copertine mentre si scorre
 const io = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -40px 0px" }) : null;
@@ -627,7 +683,9 @@ function preparePage(a) {
 }
 window.printPages = printPages; window.fitPage = fit;
 
-$("#q").oninput = $("#sort").onchange = list;
+let qT = 0;
+$("#q").oninput = () => { clearTimeout(qT); qT = setTimeout(list, D.length > 800 ? 220 : 60); };
+$("#sort").onchange = list;
 $("#grid").onclick = e => { const c = e.target.closest(".card"); if (c) location.hash = c.dataset.id; };
 $("#home").onclick = () => { location.hash = ""; };
 $("#printAll").onclick = () => printPages(coll(), "all");
@@ -703,7 +761,7 @@ function setData(arr) {
   arr.sort((a, b) => (a.artist||"").localeCompare(b.artist||"", "it", { sensitivity: "base" }) || (a.year||"9999").localeCompare(b.year||"9999") || (a.title||"").localeCompare(b.title||"", "it"));
   D.length = 0;
   arr.forEach((a, i) => { a.n = i + 1; a.groups ||= []; a.credits ||= []; for (const k of ["genres","styles","year","media","format","discs","label","catno","barcode","country","cover","anecdote","added","discogs"]) a[k] ??= ""; D.push(a); });
-  if (genre && genre !== CHECK && !D.some(a => a.genres.includes(genre))) genre = "";
+  if (genre && genre !== CHECK && !genre.startsWith(CAT_P) && !D.some(a => a.genres.includes(genre))) genre = "";
   refreshMeta(); drawChips(); list();
   if (location.hash.length > 1 && !$("#pull").hidden) pullOut(D.find(x => x.id === decodeURIComponent(location.hash.slice(1))));
 }

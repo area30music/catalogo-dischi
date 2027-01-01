@@ -134,7 +134,7 @@ function drawAccount() {
       ${canEdit() ? `<button data-act="add">＋ Aggiungi un disco</button>
       <button data-act="covers">Trova le copertine mancanti</button>
       <button data-act="better">Migliora le copertine (cerca quelle ufficiali più belle)</button>
-      <button data-act="import">Importa il CSV di Music Buddy</button>` : `<button data-u-back="1">Torna alla mia collezione</button>`}
+      <button data-act="import">Importa dischi da file (Numbers, Excel, CSV, testo o Music Buddy)</button>` : `<button data-u-back="1">Torna alla mia collezione</button>`}
       ${me.admin ? `<button data-act="users">Profili e utenti</button>` : ""}
       <button data-act="password">🔑 Password: vedi e cambia</button>
       <button data-act="logout">Esci</button>
@@ -211,7 +211,7 @@ function textToGroups(txt) {
 const F = [
   ["artist", "Artista", "text", 1], ["title", "Titolo", "text", 1], ["year", "Anno", "text"], ["country", "Paese", "text"],
   ["media", "Supporto", "text", 0, "Vinile, CD, Cassetta…"], ["format", "Formato", "text", 0, "LP, Album, Box set…"], ["discs", "Numero dischi", "number"],
-  ["genres", "Generi", "text", 0, "separati da virgola"], ["styles", "Stili", "text", 0, "separati da virgola"],
+  ["lista", "Categoria", "text", 0, "es. LP, Maxi single anni 80"], ["genres", "Generi", "text", 0, "separati da virgola"], ["styles", "Stili", "text", 0, "separati da virgola"],
   ["label", "Etichetta", "text"], ["catno", "N° di catalogo", "text"], ["barcode", "Barcode", "text"], ["added", "Aggiunto il", "date"],
 ];
 function editor(a) {
@@ -649,27 +649,167 @@ function fromMusicBuddy(r) {
     anecdote: "", notes: r["Notes"] || "", groups,
   };
 }
+// ---------- importazione da file ----------
+// Numbers (Apple), Excel, CSV, testo "Artista - Titolo" oppure il CSV di Music Buddy.
+// Ogni file diventa una categoria (es. LISTA_MAXI_SINGLE_80 → "Maxi single anni 80").
+// I dischi già presenti vengono saltati; quelli nuovi li cerco su Discogs.
+const loadScript = src => new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Serve internet per leggere questo file.")); document.head.append(s); });
+const catFromName = name => {
+  let s = name.replace(/\.[^.]+$/, "").replace(/^\d+[-_]/, "").replace(/^lista[\s_-]*/i, "").replace(/[_]+/g, " ").trim();
+  const m = s.match(/^maxi\s*single\s*(\d{2,4})$/i); if (m) return "Maxi single anni " + m[1];
+  if (/^lp$/i.test(s)) return "LP";
+  return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : "";
+};
+function snappy(buf) {
+  let i = 0, s = 0; while (buf[i++] & 0x80) s++;
+  const out = [];
+  while (i < buf.length) {
+    const t = buf[i++], k = t & 3;
+    if (k === 0) { let L = t >> 2; if (L >= 60) { const nb = L - 59; L = 0; for (let j = 0; j < nb; j++) L |= buf[i + j] << (8 * j); i += nb; } L++; for (let j = 0; j < L; j++) out.push(buf[i + j]); i += L; }
+    else { let L, off; if (k === 1) { L = ((t >> 2) & 7) + 4; off = ((t >> 5) << 8) | buf[i++]; } else if (k === 2) { L = (t >> 2) + 1; off = buf[i] | (buf[i + 1] << 8); i += 2; } else { L = (t >> 2) + 1; off = buf[i] | (buf[i + 1] << 8) | (buf[i + 2] << 16) | (buf[i + 3] << 24); i += 4; }
+      for (let j = 0; j < L; j++) out.push(out[out.length - off]); }
+  }
+  return out;
+}
+function iwaStrings(data) {
+  const res = [], dec = new TextDecoder("utf-8", { fatal: true });
+  let buf = [];
+  for (let i = 0; i + 4 <= data.length;) { const L = data[i + 1] | (data[i + 2] << 8) | (data[i + 3] << 16); buf = buf.concat(snappy(data.subarray(i + 4, i + 4 + L))); i += 4 + L; }
+  const b = Uint8Array.from(buf);
+  for (let i = 0; i < b.length - 2; i++) {
+    if (b[i] !== 0x1A) continue;
+    let j = i + 1, n = 0, sh = 0, ok = true;
+    while (j < b.length) { const x = b[j++]; n |= (x & 0x7f) << sh; sh += 7; if (x < 0x80) break; if (sh > 28) { ok = false; break; } }
+    if (!ok || n < 2 || n > 300 || j + n > b.length) continue;
+    try { const t = dec.decode(b.subarray(j, j + n)); if (!/[\u0000-\u001f]/.test(t)) { res.push(t); i = j + n - 1; } } catch {}
+  }
+  return res;
+}
+async function linesFromFile(f) {
+  const ext = (f.name.split(".").pop() || "").toLowerCase();
+  if (ext === "numbers") {
+    if (!window.JSZip) await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js");
+    const z = await JSZip.loadAsync(f); const out = [];
+    for (const n of Object.keys(z.files).filter(n => /^Index\/Tables\/DataList.*\.iwa$/.test(n))) out.push(...iwaStrings(await z.file(n).async("uint8array")));
+    return out;
+  }
+  if (ext === "xlsx" || ext === "xls" || ext === "ods") {
+    if (!window.XLSX) await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js");
+    const wb = XLSX.read(await f.arrayBuffer()); const out = [];
+    for (const sn of wb.SheetNames) for (const r of XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, blankrows: false })) { const c = r.filter(v => v !== null && v !== undefined && String(v).trim()).map(String); if (c.length) out.push(c.length > 1 ? c[0] + " - " + c[1] : c[0]); }
+    return out;
+  }
+  const txt = await f.text();
+  if (ext === "csv") return parseCSVRows(txt).map(c => c.filter(v => v.trim())).filter(c => c.length).map(c => c.length > 1 ? c[0] + " - " + c[1] : c[0]);
+  return txt.split(/\r?\n/);
+}
+function parseCSVRows(t) {
+  const sep = (t.split("\n")[0].match(/;/g) || []).length > (t.split("\n")[0].match(/,/g) || []).length ? ";" : ",";
+  const rows = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < t.length; i++) { const ch = t[i];
+    if (q) { if (ch === '"' && t[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+    else if (ch === '"') q = true; else if (ch === sep) { row.push(cur); cur = ""; } else if (ch === "\n") { row.push(cur.replace(/\r$/, "")); rows.push(row); row = []; cur = ""; } else cur += ch; }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+const wnorm = s => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[’']/g, "").replace(/\(.*?\)|\[.*?\]/g, " ").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+const wsim = (x, y) => { const A = new Set(wnorm(x).split(" ").filter(Boolean)), B = new Set(wnorm(y).split(" ").filter(Boolean)); if (!A.size || !B.size) return 0; let n = 0; A.forEach(w => B.has(w) && n++); return n / Math.min(A.size, B.size); };
+function splitLine(line) {
+  line = line.replace(/[–—]/g, "-").trim();
+  if (line.includes("-")) { const i = line.indexOf("-"); return [line.slice(0, i).trim(), line.slice(i + 1).trim()]; }
+  const m = line.match(/^(.{4,}?)\.(\S.*)$/); if (m) return [m[1].trim(), m[2].trim()];
+  return ["", line];
+}
+const niceCase = s => s.replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
+// già presente? per riga salvata, per riga originale nelle note, o per artista e titolo simili
+function makeExisting(list) {
+  const rows = new Set(), items = list.map(a => ({ a: wnorm(a.artist), t: wnorm(a.title), raw: a }));
+  for (const a of list) { if (a.riga) rows.add(wnorm(a.riga)); const m = (a.notes || "").match(/Riga originale: (.*?)(?=\s*Lista:|$)/); if (m) rows.add(wnorm(m[1])); }
+  return line => {
+    if (rows.has(wnorm(line))) return true;
+    const [ar, ti] = splitLine(line); if (!ti) return true;
+    return items.some(x => wsim(ti, x.t) >= 0.8 && (!ar || wsim(ar, x.a) >= 0.6 || wsim(line, x.a + " " + x.t) >= 0.85));
+  };
+}
+let dgLast = 0;
+async function dgSlow(path) { const w = 1100 - (Date.now() - dgLast); if (w > 0) await new Promise(r => setTimeout(r, w)); dgLast = Date.now(); return dgGet(path).catch(async e => { if (/429|quickly/i.test(e.message)) { await new Promise(r => setTimeout(r, 20000)); dgLast = Date.now(); return dgGet(path); } throw e; }); }
+async function lookupLine(line, cat) {
+  const [artist, title] = splitLine(line), maxi = /maxi|single|12/i.test(cat), q = (artist + " " + title).trim();
+  const tries = [maxi ? `/database/search?type=release&format=12%22&per_page=25&q=${encodeURIComponent(q)}` : `/database/search?type=master&per_page=25&q=${encodeURIComponent(q)}`, `/database/search?type=release&format=Vinyl&per_page=25&q=${encodeURIComponent(q)}`];
+  for (const p of tries) {
+    const res = (await dgSlow(p).catch(() => ({}))).results || [];
+    let best = null, bs = 0;
+    for (const r of res) {
+      const [ra, ...rt] = (r.title || "").split(" - ");
+      let st = wsim(title, rt.join(" - ")), sa = artist ? wsim(artist, ra) : 1;
+      if (!artist) { st = wsim(q, r.title); sa = 1; }
+      if (st < 0.6 || sa < 0.5) continue;
+      const s = st * 2 + sa + ((r.format || []).includes("Vinyl") ? .3 : 0) + (r.country === "Italy" ? .2 : 0);
+      if (s > bs) { bs = s; best = r; }
+    }
+    if (best) {
+      let id = best.id;
+      if (best.type === "master") { const m = await dgSlow("/masters/" + id).catch(() => null); id = m?.main_release; }
+      if (id) { await new Promise(r => setTimeout(r, Math.max(0, 1100 - (Date.now() - dgLast)))); dgLast = Date.now(); const d = await dgRelease(id).catch(() => null); if (d) return d; }
+    }
+  }
+  return null;
+}
+async function officialCover(d) {
+  try {
+    const res = await api("/api/covers?q=" + encodeURIComponent((d.artist.replace(/^Artisti vari$/i, "") + " " + d.title).trim()));
+    const b = bestCover({ artist: d.artist, title: d.title, year: d.year }, res.filter(r => r.src === "Deezer" || r.src === "iTunes"));
+    return b ? b.url : "";
+  } catch { return ""; }
+}
 function importForm() {
-  const m = modal(`<h2>Importa da Music Buddy</h2>
-    <p class="pnote">In Music Buddy esporta la libreria in CSV, poi scegli il file qui. I dischi che hai già restano come sono (con le tue modifiche e gli aneddoti); vengono aggiunti solo quelli nuovi.</p>
-    <label class="upl big">Scegli il file CSV<input type="file" accept=".csv,text/csv" id="csvf"></label>
-    <label class="tg"><input type="checkbox" id="csvu"><span>Aggiorna anche i dischi che ho già (sovrascrive le modifiche)</span></label>
+  const m = modal(`<h2>Importa dischi da file</h2>
+    <p class="pnote">Va bene un file <b>Numbers</b> o <b>Excel</b>, un <b>CSV</b> o un <b>testo</b> con una riga per disco, scritta "Artista - Titolo" (per esempio "883 - Hanno ucciso l'Uomo Ragno"), oppure il CSV di Music Buddy. Puoi sceglierne più di uno insieme: <b>ogni file diventa una categoria</b> (LISTA_MAXI_SINGLE_80 → "Maxi single anni 80"). I dischi che hai già vengono saltati: cerco su Discogs solo quelli nuovi, con brani, etichetta e copertina.</p>
+    <label class="upl big">Scegli i file<input type="file" multiple accept=".numbers,.xlsx,.xls,.ods,.csv,.txt,text/csv,text/plain" id="csvf"></label>
+    <div id="impl"></div>
+    <label class="tg" id="csvuw" hidden><input type="checkbox" id="csvu"><span>Music Buddy: aggiorna anche i dischi che ho già (sovrascrive le modifiche)</span></label>
     <p class="pnote" id="csvi"></p>
     <div class="mact"><button class="btn" id="csvgo" disabled>Importa</button><button class="btn ghost" data-close>Chiudi</button></div>`, "small");
-  let rows = [];
+  let mb = [], todo = [], stop = false;
   m.querySelector("#csvf").onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    try { rows = parseCSV(await f.text()).filter(r => r["Title"]); $("#csvi").textContent = `Trovati ${rows.length} dischi nel file.`; $("#csvgo").disabled = !rows.length; }
-    catch { $("#csvi").textContent = "Il file non sembra un CSV di Music Buddy."; }
+    const files = [...e.target.files]; if (!files.length) return;
+    mb = []; todo = []; $("#csvi").textContent = "Leggo i file…"; $("#csvgo").disabled = true;
+    const exists = makeExisting(C.D), seen = new Set(), summary = [];
+    try {
+      for (const f of files) {
+        if (/\.csv$/i.test(f.name)) { const txt = await f.text(); const rows = parseCSV(txt); if (rows.length && "Title" in rows[0]) { mb.push(...rows.filter(r => r["Title"])); summary.push(`${esc(f.name)}: ${rows.length} dischi di Music Buddy`); continue; } }
+        const cat = catFromName(f.name), lines = (await linesFromFile(f)).map(s => s.replace(/\s+/g, " ").trim()).filter(s => s.length > 1);
+        let nuovi = 0, gia = 0;
+        for (const l of lines) { const k = wnorm(l); if (seen.has(k)) continue; seen.add(k); if (exists(l)) gia++; else { nuovi++; todo.push({ line: l, cat }); } }
+        summary.push(`<b>${esc(cat || f.name)}</b>: ${lines.length} righe, ${gia} già presenti, <b>${nuovi} nuovi</b>`);
+      }
+      $("#impl").innerHTML = `<ul class="implist">${summary.map(s => `<li>${s}</li>`).join("")}</ul>`;
+      $("#csvuw").hidden = !mb.length;
+      const n = todo.length + mb.length;
+      $("#csvi").textContent = n ? (todo.length ? `Da aggiungere: ${todo.length} dischi. Per ognuno cerco i dati su Discogs (circa ${Math.ceil(todo.length * 2.5 / 60)} minuti): tieni aperta questa pagina.` : "") : "Niente di nuovo: tutti i dischi dei file ci sono già.";
+      $("#csvgo").disabled = !n;
+    } catch (err) { $("#csvi").textContent = "Non riesco a leggere il file: " + err.message; }
   };
   m.querySelector("#csvgo").onclick = async e => {
-    busy(e.target, true);
+    const btn = e.target; busy(btn, true);
     try {
-      const r = await api("/api/import", { method: "POST", body: { albums: rows.map(fromMusicBuddy), update: $("#csvu").checked } });
-      users = await api("/api/users"); await loadCollection(me.username);
-      closeModal(); toast(`Importati: ${r.added} nuovi${r.updated ? ", " + r.updated + " aggiornati" : ""}${r.skipped ? ", " + r.skipped + " già presenti" : ""}.`);
-    } catch (err) { $("#csvi").textContent = err.message; busy(e.target, false); }
+      let added = 0, found = 0;
+      if (mb.length) { const r = await api("/api/import", { method: "POST", body: { albums: mb.map(fromMusicBuddy), update: $("#csvu").checked } }); added += r.added; }
+      const out = [], day = new Date().toISOString().slice(0, 10);
+      for (let i = 0; i < todo.length && !stop; i++) {
+        const { line, cat } = todo[i];
+        $("#csvi").textContent = `Cerco ${i + 1} di ${todo.length}: ${line}`;
+        let d = await lookupLine(line, cat).catch(() => null);
+        if (d) { found++; const cv = await officialCover(d); if (cv) d.cover = cv; }
+        else { const [ar, ti] = splitLine(line); d = { artist: niceCase(ar) || "Da controllare", title: niceCase(ti), media: "Vinile", format: /maxi/i.test(cat) ? "Maxi single" : "", groups: [], credits: [], notes: `Non trovato su Discogs: da controllare. Riga originale: ${line}` }; }
+        d.lista = cat; d.riga = line; d.added = day; out.push(d);
+        if (out.length >= 25 || i === todo.length - 1) { const r = await api("/api/import", { method: "POST", body: { albums: out.splice(0) } }); added += r.added; }
+      }
+      await loadCollection(C.owner?.username || me.username);
+      closeModal(); toast(`Aggiunti ${added} dischi${todo.length ? ` (${found} trovati su Discogs, ${todo.length - found} da controllare)` : ""}.`);
+    } catch (err) { $("#csvi").textContent = err.message; busy(btn, false); }
   };
+  m.addEventListener("click", e => { if (e.target.closest("[data-close]")) stop = true; });
 }
 
 // ---------- profili (solo amministratore) ----------

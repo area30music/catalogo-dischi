@@ -625,3 +625,8 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 #playfb.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #playfb a{color:#e9b949}
 #playfb button{background:none;border:0;color:#fff;font-size:20px;cursor:pointer}
+.chip.cat{border-color:var(--acc,#ff5a36)}
+.chipsw{display:inline-flex;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:3px;gap:2px;flex:0 0 auto}
+.chipsw button{border:0;background:none;color:inherit;font:600 13px/1 Archivo,sans-serif;padding:7px 12px;border-radius:999px;cursor:pointer;opacity:.7}
+.chipsw button[aria-pressed=true]{background:var(--acc,#ff5a36);color:#fff;opacity:1}
+.fl{visibility:hidden}
