@@ -127,7 +127,7 @@ function drawAccount() {
       <div class="mact"><button class="btn" data-act="login">Accedi</button><button class="btn ghost" data-act="register">Crea un account</button></div>`;
     return;
   }
-  const coll = me.admin && users.length > 1 ? `<h3>Collezioni (solo tu le vedi tutte)</h3><div class="opts wrap" id="collOpts">${users.map(u => `<button data-u="${esc(u.username)}" aria-pressed="${C.owner?.username === u.username}">${esc(u.name)} <small>${u.count}</small></button>`).join("")}</div>` : "";
+  const coll = me.admin && users.length > 1 ? `<h3>Collezioni (solo tu le vedi tutte)</h3><div class="ucards" id="collOpts">${users.map(u => { const on = C.owner?.username === u.username, mine = u.username === me.username; return `<button class="ucard${on ? " on" : ""}" data-u="${esc(u.username)}" data-name="${esc(u.name)}" data-n="${u.count}" aria-pressed="${on}"><span class="uav">${esc((u.name || "?").trim().charAt(0).toUpperCase())}</span><span class="uinfo"><b>${esc(u.name)}${mine ? " (tu)" : ""}</b><small>${u.count} dischi${u.email ? " · " + esc(u.email) : ""}</small></span><span class="ustate">${on ? "In visione" : "Apri"}</span></button>`; }).join("")}</div>` : "";
   sec.innerHTML = `<h3>Account</h3>
     <p class="pnote">Sei entrato come <b>${esc(me.name)}</b> (${me.email ? `mail <b>${esc(me.email)}</b>` : `<b>nessuna mail collegata</b>`})${me.admin ? " · amministratore" : ""}${C.owner && !C.owner.mine ? ` · stai guardando la collezione di <b>${esc(C.owner.name)}</b>` : ""}</p>
     <div class="alist">
@@ -142,7 +142,15 @@ function drawAccount() {
     </div>
     ${coll ? `<div style="margin-top:16px">${coll}</div>` : ""}`;
   const co = $("#collOpts");
-  if (co) co.onclick = e => { const b = e.target.closest("[data-u]"); if (b) loadCollection(b.dataset.u); };
+  // prima di aprire la collezione di un altro chiedo conferma, poi mostro che sta caricando
+  if (co) co.onclick = async e => {
+    const b = e.target.closest("[data-u]"); if (!b || b.classList.contains("on")) return;
+    const mine = b.dataset.u === me.username;
+    if (!mine && !await ask(`Aprire la collezione di ${b.dataset.name} (${b.dataset.n} dischi)? Potrai tornare alla tua quando vuoi.`, "Apri")) return;
+    b.classList.add("loading"); b.querySelector(".ustate").textContent = "Apro…";
+    await loadCollection(b.dataset.u);
+    toast(mine ? "Sei tornato alla tua collezione." : `Stai guardando la collezione di ${b.dataset.name}.`);
+  };
   const back = sec.querySelector("[data-u-back]"); if (back) back.onclick = () => loadCollection(me.username);
 }
 function drawAddButton() {
